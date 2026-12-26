@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Env / secrets
+.env
+backend/.env
+
+# Temp
+_tmp_pdf/
+*.log
+_server.*
+_mk_local.py
+.npm-cache/
+
+# Local SQLite fallback (chats 備援)
+backend/local.sqlite
+backend/local.sqlite-*
+
+# 本機上傳的大頭照
+frontend/static/uploads/
+
+# OS
+Thumbs.db
+.DS_Store

@@ -1,0 +1,8 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+itsdangerous==2.2.0
+python-dotenv==1.0.1
+python-multipart==0.0.37
+pillow==13.0.0
+rapidocr-onnxruntime==1.4.4

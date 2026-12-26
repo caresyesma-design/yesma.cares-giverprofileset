@@ -1,0 +1,105 @@
+/**
+ * YesMa.Cares — color palette / design tokens
+ *
+ * Source: DESIGN.md (Maternal Care Platform) color system.
+ * Other pages should reference these variables instead of hardcoding hex.
+ *
+ * Usage: color: var(--color-on-surface);
+ */
+
+:root {
+  /* ── Background / surface ───────────────────────────────────────── */
+  --color-background: #fbf8ff;
+  --color-on-background: #10193d;
+  --color-surface: #fbf8ff;
+  --color-surface-dim: #d2d8ff;
+  --color-surface-bright: #fbf8ff;
+  --color-surface-variant: #dde1ff;
+  --color-surface-tint: #793ebf;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f3f2ff;
+  --color-surface-container: #ececff;
+  --color-surface-container-high: #e4e7ff;
+  --color-surface-container-highest: #dde1ff;
+
+  /* ── Text / on-surface ──────────────────────────────────────────── */
+  --color-on-surface: #10193d;
+  --color-on-surface-variant: #4b4452;
+  --color-inverse-surface: #262e53;
+  --color-inverse-on-surface: #efefff;
+
+  /* ── Outline / border ───────────────────────────────────────────── */
+  --color-outline: #7d7484;
+  /* DESIGN prose uses #CEC3D5 for card/input strokes; YAML had #cdc3d5 */
+  --color-outline-variant: #cec3d5;
+
+  /* ── Primary (purple) ───────────────────────────────────────────── */
+  --color-primary: #3d0075;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #58149e;
+  --color-on-primary-container: #c496ff;
+  --color-inverse-primary: #d9b9ff;
+  --color-primary-fixed: #eedbff;
+  --color-primary-fixed-dim: #d9b9ff;
+  --color-on-primary-fixed: #2a0054;
+  --color-on-primary-fixed-variant: #6020a6;
+  --color-primary-rgb: 88 20 158; /* #58149e — shadows */
+
+  /* ── Secondary (magenta–pink) ───────────────────────────────────── */
+  --color-secondary: #b8006d;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #ff4da4;
+  --color-on-secondary-container: #5c0034;
+  --color-secondary-fixed: #ffd9e4;
+  --color-secondary-fixed-dim: #ffb0cd;
+  --color-on-secondary-fixed: #3e0021;
+  --color-on-secondary-fixed-variant: #8d0052;
+
+  /* ── Tertiary ───────────────────────────────────────────────────── */
+  --color-tertiary: #3d0075;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #58149e;
+  --color-on-tertiary-container: #c596ff;
+  --color-tertiary-fixed: #eedbff;
+  --color-tertiary-fixed-dim: #d9b9ff;
+  --color-on-tertiary-fixed: #2a0054;
+  --color-on-tertiary-fixed-variant: #6020a6;
+
+  /* ── Error ──────────────────────────────────────────────────────── */
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+
+  /* ── Button (semantic → primary) ────────────────────────────────── */
+  --color-button-bg: var(--color-primary-container);
+  --color-button-bg-hover: var(--color-primary);
+  --color-button-text: var(--color-on-primary);
+  --color-button-border: var(--color-primary-container);
+
+  /* ── Convenience aliases used by homepage CSS ───────────────────── */
+  --color-bg: var(--color-background);
+  --color-text: var(--color-on-surface);
+  --color-text-muted: var(--color-on-surface-variant);
+  --color-text-on-primary: var(--color-on-primary);
+
+  /* ── Legacy aliases (existing index.css / shell var names) ──────── */
+  --surface: var(--color-surface);
+  --surface-container: var(--color-surface-container);
+  --surface-container-low: var(--color-surface-container-low);
+  --surface-container-lowest: var(--color-surface-container-lowest);
+  --surface-container-high: var(--color-surface-container-high);
+  --primary: var(--color-primary);
+  --primary-container: var(--color-primary-container);
+  --on-primary: var(--color-on-primary);
+  --secondary: var(--color-secondary);
+  --secondary-container: var(--color-secondary-container);
+  --secondary-fixed: var(--color-secondary-fixed);
+  --on-surface: var(--color-on-surface);
+  --on-surface-variant: var(--color-on-surface-variant);
+  --on-background: var(--color-on-background);
+  --tertiary: var(--color-tertiary);
+  --tertiary-container: var(--color-tertiary-container);
+  --tertiary-fixed: var(--color-tertiary-fixed);
+  --outline-variant: var(--color-outline-variant);
+}

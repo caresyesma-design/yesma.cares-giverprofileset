@@ -1,0 +1,118 @@
+{
+  "url": "https://go.yesma.com.tw/mu3/mu3U04/?.p=7",
+  "page_index": 7,
+  "page": "月嫂資料 mu3U04 第 7 頁",
+  "title": "我的帳號 | YesMa月嫂服務中心",
+  "save_button": {
+    "selector": "button:has-text(\"儲存\")",
+    "present": false,
+    "onclick": "save1(this);return false;",
+    "note": "點此送出表單 Form1 (action ./?.p=N, method post) 儲存回網頁"
+  },
+  "form": {
+    "id": "Form1",
+    "action": "./?.p=7",
+    "method": "post"
+  },
+  "field_count": 7,
+  "fields": [
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__VIEWSTATE",
+      "name": "__VIEWSTATE",
+      "selector": "#__VIEWSTATE",
+      "label": "This is the content of my tooltip!",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "ok15bQfi16DwpWuR8i9oKHeK/YtkAbPg9MAlTF8MwDV4pEa0OJaroCtsynLDP662936pnNrLBUyi2snSCam4xGCi0gFYZpu77G7MZCzmIWx6Pch2"
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__VIEWSTATEGENERATOR",
+      "name": "__VIEWSTATEGENERATOR",
+      "selector": "#__VIEWSTATEGENERATOR",
+      "label": "This is the content of my tooltip!",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "F515B4F4"
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__VIEWSTATEENCRYPTED",
+      "name": "__VIEWSTATEENCRYPTED",
+      "selector": "#__VIEWSTATEENCRYPTED",
+      "label": "This is the content of my tooltip!",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": ""
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "jxgv_ids",
+      "name": "jxgv_ids",
+      "selector": "#jxgv_ids",
+      "label": "基本資料檔案上傳接案設置已接案日期需求媒合我的案件修改密碼官方LINE登出",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": ""
+    },
+    {
+      "tag": "select",
+      "type": null,
+      "id": null,
+      "name": null,
+      "selector": "select >> nth=0",
+      "label": "17",
+      "disabled": false,
+      "readonly": false,
+      "visible": true,
+      "value": "1",
+      "selected_text": "1",
+      "options": [
+        {
+          "value": "1",
+          "text": "1",
+          "selected": true
+        },
+        {
+          "value": "2",
+          "text": "2",
+          "selected": false
+        }
+      ],
+      "multiple": false
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "pgid",
+      "name": "pgid",
+      "selector": "#pgid",
+      "label": "案主\n預產期\n服務日期\n地區\n時數\n合約\n滿意度\n班表\n王建塏\n2027/05/01\n2027/04/29~2027/0",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "7"
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__id",
+      "name": "__id",
+      "selector": "#__id",
+      "label": "我的帳號",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "M170426002"
+    }
+  ]
+}

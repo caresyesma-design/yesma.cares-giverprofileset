@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3d0075">
+  <title>登入 ｜ YesMa Cares</title>
+  <link rel="stylesheet" href="/static/styles/colors.css">
+  <link rel="stylesheet" href="/static/styles/app.css?v=story30">
+</head>
+<body>
+  <!-- 螢幕閱讀器即時公告區 -->
+  <div id="sr-announcer" aria-live="polite" class="visually-hidden"></div>
+
+  <!-- ───────── 登入頁 ───────── -->
+  <main id="login-screen" class="login">
+    <div class="login__card">
+      <div class="brand">
+        <picture class="brand__logo">
+          <source srcset="/static/logo-yesma-cares.webp" type="image/webp">
+          <img src="/static/logo-yesma-cares.png" alt="YesMa Cares" width="381" height="168">
+        </picture>
+      </div>
+      <h1 class="login__title">我的專業檔案</h1>
+      <p class="login__lead">用 LINE 快速登入，查看您的健檢卡、了解自己的價值，並隨時補齊、更新資料。</p>
+      <a id="line-login-btn" class="login__line-btn" href="/auth/line/start">
+        <span class="login__line-icon" aria-hidden="true">LINE</span>
+        使用 LINE 快速登入
+      </a>
+      <div class="login__test-fields">
+        <label class="visually-hidden" for="test-user-id">測試 LINE userId</label>
+        <input type="text" id="test-user-id" class="login__test-input"
+               placeholder="LINE userId（測試）" autocomplete="off" spellcheck="false"
+               value="U75ce810d1f06c75a7bee24e370542704">
+        <label class="visually-hidden" for="test-display-name">測試顯示名稱（可選）</label>
+        <input type="text" id="test-display-name" class="login__test-input"
+               placeholder="顯示名稱（可選）" autocomplete="off" value="月嫂 曹佳惠">
+      </div>
+      <button type="button" id="test-login-btn" class="login__test-btn">
+        <span class="login__test-tag" aria-hidden="true">測試</span>
+        測試登入（開發用）
+      </button>
+      <p id="login-error" class="login__error" hidden></p>
+      <p class="login__hint">登入代表您同意本平台依服務需要使用您的資料。</p>
+    </div>
+  </main>
+
+  <!-- 全域提示 toast -->
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

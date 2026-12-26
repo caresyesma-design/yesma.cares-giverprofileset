@@ -1,0 +1,104 @@
+{
+  "url": "https://go.yesma.com.tw/mu3/mu3U04/?.p=6",
+  "page_index": 6,
+  "page": "月嫂資料 mu3U04 第 6 頁",
+  "title": "我的帳號 | YesMa月嫂服務中心",
+  "save_button": {
+    "selector": "button:has-text(\"儲存\")",
+    "present": true,
+    "onclick": "save1(this);return false;",
+    "note": "點此送出表單 Form1 (action ./?.p=N, method post) 儲存回網頁"
+  },
+  "form": {
+    "id": "Form1",
+    "action": "./?.p=6",
+    "method": "post"
+  },
+  "field_count": 7,
+  "fields": [
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__VIEWSTATE",
+      "name": "__VIEWSTATE",
+      "selector": "#__VIEWSTATE",
+      "label": "This is the content of my tooltip!",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "nMUK0UhL6DhdBiKhI4pgZYjjx8o8T9foMqLn3BVBVYrQE3gD+A9Wh7Qmin8aliFuFIhM4TqPzWWNHEYj9Xfc3zeESV5HjyQn+BDxznzYt/hfMvWe"
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__VIEWSTATEGENERATOR",
+      "name": "__VIEWSTATEGENERATOR",
+      "selector": "#__VIEWSTATEGENERATOR",
+      "label": "This is the content of my tooltip!",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "F515B4F4"
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__VIEWSTATEENCRYPTED",
+      "name": "__VIEWSTATEENCRYPTED",
+      "selector": "#__VIEWSTATEENCRYPTED",
+      "label": "This is the content of my tooltip!",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": ""
+    },
+    {
+      "tag": "input",
+      "type": "password",
+      "id": "m3b04n",
+      "name": "m3b04n",
+      "selector": "#m3b04n",
+      "label": "* 新密碼設定：",
+      "disabled": false,
+      "readonly": false,
+      "visible": true,
+      "value": ""
+    },
+    {
+      "tag": "input",
+      "type": "password",
+      "id": "m3b04n_chk",
+      "name": "m3b04n_chk",
+      "selector": "#m3b04n_chk",
+      "label": "* 新密碼確認：",
+      "disabled": false,
+      "readonly": false,
+      "visible": true,
+      "value": ""
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "pgid",
+      "name": "pgid",
+      "selector": "#pgid",
+      "label": "修改登入密碼\n* 新密碼設定：\n* 新密碼確認：\n儲存",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "6"
+    },
+    {
+      "tag": "input",
+      "type": "hidden",
+      "id": "__id",
+      "name": "__id",
+      "selector": "#__id",
+      "label": "我的帳號",
+      "disabled": false,
+      "readonly": false,
+      "visible": false,
+      "value": "M170426002"
+    }
+  ]
+}
