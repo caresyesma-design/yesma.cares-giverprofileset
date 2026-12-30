@@ -39,13 +39,24 @@ class Settings:
     host: str = _req("HOST", "127.0.0.1")
     port: int = int(_req("PORT", "8000") or "8000")
 
+    # Gemini：合約開始服務年份辨識。待填 GEMINI_API_KEY。
+    gemini_api_key: str = _req("GEMINI_API_KEY")
+    gemini_model: str = _req("GEMINI_MODEL", "gemini-helium") or "gemini-helium"
+
     # .env.example 的預留值；視為「尚未設定」
-    _PLACEHOLDERS = {"", "your_account_id", "your_api_token", "change-me", "change-me-to-a-long-random-string"}
+    _PLACEHOLDERS = {
+        "", "your_account_id", "your_api_token", "change-me",
+        "change-me-to-a-long-random-string", "your_gemini_api_key",
+    }
 
     @property
     def d1_ready(self) -> bool:
         return (self.account_id not in self._PLACEHOLDERS
                 and self.api_token not in self._PLACEHOLDERS)
+
+    @property
+    def gemini_ready(self) -> bool:
+        return self.gemini_api_key not in self._PLACEHOLDERS
 
 
 settings = Settings()

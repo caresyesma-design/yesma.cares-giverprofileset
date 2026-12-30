@@ -40,7 +40,7 @@ const toast = (msg, kind = "") => {
 };
 
 // ---------- 狀態 ----------
-const state = { me: null, card: null, quotes: [], history: {}, profile: null, scope: "國內", demand: "月嫂", trend: "12m" };
+const state = { me: null, card: null, quotes: [], roleAmounts: [], history: {}, profile: null, scope: "國內", demand: "月嫂", certDemand: "月嫂", trend: "12m" };
 const ROLES = [["月嫂", "月嫂"], ["保母", "托育保母"], ["育嬰師", "育嬰師"], ["幼兒管家", "幼兒管家"]];
 
 // ---------- 登入頁錯誤訊息 ----------
@@ -59,57 +59,32 @@ function showLoginError() {
 }
 
 // ---------- 頁籤 ----------
-const TABS = [["tab-value", "panel-value"], ["tab-card", "panel-card"], ["tab-edit", "panel-edit"]];
-function syncSaveBar(tabId) {
-  const bar = document.getElementById("save-bar");
-  if (!bar) return;
-  const onEdit = tabId === "tab-edit";
-  bar.hidden = !onEdit;
-  bar.toggleAttribute("inert", !onEdit);
-}
-function selectTab(tabId, opts = {}) {
-  for (const [t, p] of TABS) {
-    const sel = t === tabId;
-    const tabEl = document.getElementById(t), panel = document.getElementById(p);
-    tabEl.setAttribute("aria-selected", sel ? "true" : "false");
-    panel.hidden = !sel;
-    panel.toggleAttribute("inert", !sel);
-    if (sel) panel.setAttribute("tabindex", "0");
-    else panel.removeAttribute("tabindex");
-  }
-  syncSaveBar(tabId);
-  if (opts.focusPanel !== false) {
-    document.getElementById(TABS.find(([t]) => t === tabId)[1]).focus({ preventScroll: true });
-  }
+const TABS = [["tab-value", "panel-value"]];
+function syncSaveBar() {}
+function selectTab(tabId = "tab-value", opts = {}) {
+  const panel = document.getElementById("panel-value");
+  if (!panel) return;
+  panel.hidden = false;
+  panel.removeAttribute("inert");
+  panel.setAttribute("tabindex", "0");
   if (opts.scrollTop !== false) window.scrollTo({ top: 0, behavior: "smooth" });
-  if (tabId === "tab-value") requestAnimationFrame(layoutStatusRows);
+  requestAnimationFrame(layoutStatusRows);
 }
-function initTabs() {
-  TABS.forEach(([t], i) => {
-    const tabEl = document.getElementById(t);
-    tabEl.addEventListener("click", () => selectTab(t));
-    tabEl.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-      e.preventDefault();
-      const dir = e.key === "ArrowRight" ? 1 : -1;
-      const next = TABS[(i + dir + TABS.length) % TABS.length][0];
-      document.getElementById(next).focus(); selectTab(next);
-    });
-  });
-}
+function initTabs() {}
 
 // ---------- A1 健檢卡 ----------
 function createHealthHeader() {
   const c = state.card; if (!c) return null;
   const h = c.header;
 
-  // 抬頭：左大頭照與會員標籤，右姓名與電話。有等級的角色才顯示橫向圓角方塊。右上角是編輯筆。
+  // 抬頭：左大頭照與會員標籤，右姓名與電話。有等級的角色各一張小卡，依序往右橫排。右上角是編輯筆。
   const seals = (Array.isArray(h.roles) ? h.roles : []).filter((s) => s.lit);
   const levelClass = (level) => ({
     "皇鑽級": "hc-seal--diamond",
     "金牌級": "hc-seal--gold",
     "專業級": "hc-seal--pro",
     "認證級": "hc-seal--cert",
+    "待審核": "hc-seal--pending",
   }[level] || "");
   const sealGrid = seals.length
     ? el("div", { class: "hc-seals", "aria-label": "服務角色" }, seals.map((s) =>
@@ -213,7 +188,7 @@ function createHealthHeader() {
   return header;
 }
 function renderCard() {
-  const root = $("#card-root"); root.replaceChildren();
+  const root = $("#card-root"); if (!root) return; root.replaceChildren();
   const c = state.card; if (!c) return;
 
   // 完整度 + 專業進度（並排）
@@ -306,6 +281,22 @@ function stat(n, cap) {
 
 // ---------- A2 個人加值 ----------
 function quoteFor(demand, scope) { return state.quotes.find((q) => q.demand === demand && q.scope === scope); }
+function roleAmountScopeKey(scope) { return scope === "海外" ? "國外" : "國內"; }
+function roleCardAmount(kind) {
+  const row = (state.roleAmounts || []).find((item) => item.角色 === state.demand);
+  if (!row) return 0;
+  const key = `${kind}_${roleAmountScopeKey(state.scope)}金額`;
+  return Number(row[key]) || 0;
+}
+function roleTotalAmount() {
+  const row = (state.roleAmounts || []).find((item) => item.角色 === state.demand);
+  if (!row) return 0;
+  const key = `角色總報價_${roleAmountScopeKey(state.scope)}金額`;
+  return Number(row[key]) || 0;
+}
+function applyRoleAmounts(payload) {
+  if (payload && Array.isArray(payload.role_amounts)) state.roleAmounts = payload.role_amounts;
+}
 function fieldText(name) { return String(state.profile?.fields?.[name] || "").trim(); }
 function toDateInput(value) {
   const text = String(value || "").trim().replace(/[./]/g, "-");
@@ -357,7 +348,6 @@ function certSummary(text) {
 }
 function certFieldList(item) {
   const rows = [
-    ["受證人", item["受證人"]],
     ["發證單位", item["發證單位"]],
     ["主名稱與級別", item["主名稱與級別"] || [item["主名稱"], item["級別"]].filter(Boolean).join(" ")],
     ["專業領域", item["專業領域"]],
@@ -371,63 +361,287 @@ function certFieldList(item) {
 async function refreshAfterCertChange(payload) {
   if (payload?.healthcard) state.card = payload.healthcard;
   if (payload?.quote) state.quotes = payload.quote;
+  applyRoleAmounts(payload);
   if (payload?.history) state.history = payload.history;
+  if (payload?.certs && state.profile) state.profile.certs = payload.certs;
+  if (payload?.notices) state.profile = { ...(state.profile || {}), notices: payload.notices, notice_unread: payload.notice_unread };
   const profile = await api("/api/profile").catch(() => null);
   if (profile) state.profile = profile;
-  renderCard(); renderValue(); renderEdit();
+  renderCard(); renderValue(); renderEdit(); renderNoticeBell();
 }
-function certUploadPanel(idPrefix = "cert_") {
-  const wrap = el("div", { class: "cert-panel" });
-  const hintId = idPrefix + "hint";
-  const fileId = idPrefix + "file";
-  const progressId = idPrefix + "progress";
-  wrap.append(el("p", { class: "hint", id: hintId, text: "請上傳證書照片。系統會自動讀出受證人、發證單位、主名稱與級別、專業領域、發證日期。" }));
-  const pick = el("label", { class: "cert-upload", for: fileId }, ["上傳證書照片"]);
-  const file = el("input", {
-    id: fileId, name: "cert_photo", type: "file", accept: "image/jpeg,image/png,image/webp,image/gif",
-    multiple: true, class: "cert-file", "aria-describedby": hintId,
-  });
-  const progress = el("progress", { id: progressId, class: "cert-progress" });
-  const progressLabel = el("label", { for: progressId, class: "hint", text: "正在辨識證書文字" });
-  const progressBox = el("div", { class: "cert-progress-box", hidden: true }, [progressLabel, progress]);
-  wrap.append(pick, file, progressBox);
-
-  const list = el("ul", { class: "cert-list", role: "list" });
-  const items = certItems();
-  if (!items.length) {
-    wrap.append(el("p", { class: "field-gap", text: fieldText("相關證照名稱") ? "目前先顯示先前帶出的證照。要更新請上傳證書照片。" : "目前還沒有證書照片" }));
-    if (fieldText("相關證照名稱")) {
-      wrap.append(el("p", { class: "cert-legacy", text: certSummary(fieldText("相關證照名稱")) }));
-    }
+function certBoardRows() {
+  return Array.isArray(state.profile?.cert_board) ? state.profile.cert_board : [];
+}
+function certsInCategory(categoryId) {
+  return certItems()
+    .filter((item) => (item["類別"] || "unsorted") === categoryId)
+    .sort((a, b) => String(a["發證日期"] || "").localeCompare(String(b["發證日期"] || ""), "zh-Hant"));
+}
+function certMissingLabel(value, fieldName) {
+  const text = String(value || "").trim();
+  if (!text || text === "未載明" || text === "未讀出") return `【${fieldName}未載明】`;
+  return text;
+}
+function startYearMoneyNode() {
+  return cardAmountNode(roleCardAmount("年資"));
+}
+function tierLineNode(text, deduct = false) {
+  return el("p", { class: deduct ? "oncases-tier__deduct" : "", text });
+}
+function oncasesNoteLine(text) {
+  return el("p", { class: "oncases-tier__deduct oncases-tier__note", text });
+}
+const ROLE_CERT_PASS_COUNT = {
+  月嫂: 3,
+  托育保母: 2,
+  育嬰師: 3,
+  幼兒管家: 2,
+};
+function certThresholdLine(role = state.demand) {
+  const n = ROLE_CERT_PASS_COUNT[role];
+  if (!n) return null;
+  return tierLineNode(`低於${n}張扣分`, true);
+}
+function startYearTierNode() {
+  const overseas = state.scope === "海外";
+  const bonus = overseas
+    ? [
+        `達到4年+${scopeTierAmount(100, 100)}元`,
+        `達到6年+${scopeTierAmount(250, 250)}元`,
+        `達到8年+${scopeTierAmount(400, 400)}元`,
+      ]
+    : [
+        `達到3年+${scopeTierAmount(100, 100)}元`,
+        `達到5年+${scopeTierAmount(200, 200)}元`,
+        `達到7年+${scopeTierAmount(300, 300)}元`,
+      ];
+  const deduct = overseas
+    ? [
+        `未滿1年${scopeTierAmount(-300, -300)}元`,
+        `滿1年未滿2年${scopeTierAmount(-200, -200)}元`,
+        `滿2年未滿3年${scopeTierAmount(-100, -100)}元`,
+      ]
+    : [
+        `未滿1年${scopeTierAmount(-200, -200)}元`,
+        `滿1年未滿2年${scopeTierAmount(-100, -100)}元`,
+      ];
+  return el("div", { class: "oncases-tier" }, [
+    ...bonus.map((text) => tierLineNode(text)),
+    certThresholdLine(),
+    ...deduct.map((text) => tierLineNode(text, true)),
+  ]);
+}
+function certCountAmount() {
+  const row = (state.roleAmounts || []).find((item) => item.角色 === state.certDemand);
+  return Number(row?.["證書張數加分金額"]) || 0;
+}
+function certCountTierNode() {
+  const overseas = state.scope === "海外";
+  const deduct = overseas
+    ? [
+        "缺一類-200元",
+        "缺兩類-300元",
+        "缺三類-300元",
+        "若有專業證照，缺一類0元",
+        "若有專業證照，缺兩類扣300元",
+        "若有專業證照，缺三類扣300元",
+      ]
+    : [
+        "缺一類-100元",
+        "缺兩類-200元",
+        "缺三類-200元",
+        "若有專業證照，缺一類0元",
+        "若有專業證照，缺兩類扣100元",
+        "若有專業證照，缺三類扣200元",
+      ];
+  return el("div", { class: "oncases-tier" }, [
+    tierLineNode(`達到5張+${scopeTierAmount(50, 50)}元`),
+    tierLineNode(`達到8張+${scopeTierAmount(100, 100)}元`),
+    certThresholdLine(state.certDemand),
+    ...deduct.map((text) => tierLineNode(text, true)),
+  ]);
+}
+function cardAmountNode(money) {
+  const n = Number(money) || 0;
+  const moneyClass = "start-year-amount" + (n < 0 ? " is-minus" : (n > 0 ? " is-plus" : ""));
+  return el("p", { class: moneyClass }, [
+    el("span", { class: "start-year-amount__num", text: `${n > 0 ? "+" : ""}${n}` }),
+    el("span", { class: "start-year-amount__unit", text: "元/日" }),
+  ]);
+}
+function certLineNode(item) {
+  const title = item["主名稱與級別"] || item["主名稱"] || "證書";
+  const issuer = certMissingLabel(item["發證單位"], "發證單位");
+  const issued = certMissingLabel(item["發證日期"], "發證日期");
+  const bothMissing = issuer.startsWith("【") && issued.startsWith("【");
+  const body = el("div", { class: "cert-line__body" }, [
+    el("p", { class: "cert-line__top" }, [
+      el("span", { text: title }),
+    ]),
+    ...(bothMissing
+      ? [
+          el("p", { class: "cert-line__bot" }, [el("span", { text: issuer })]),
+          el("p", { class: "cert-line__bot" }, [el("span", { text: issued })]),
+        ]
+      : [
+          el("p", { class: "cert-line__bot" }, [
+            el("span", { text: issuer }),
+            el("span", { text: issued }),
+          ]),
+        ]),
+  ]);
+  const wrap = el("div", { class: "cert-line" }, [
+    el("img", {
+      class: "cert-line__icon",
+      src: "/static/ICON/certificate.png",
+      alt: "",
+      width: "28",
+      height: "28",
+      "aria-hidden": "true",
+    }),
+    body,
+  ]);
+  if (item["申請中"]) {
+    body.append(el("p", { class: "cert-line__wait", text: "已提出申請" }));
+  } else if (item.id) {
+    const btn = el("button", { type: "button", class: "cert-appeal", text: "提出申請" });
+    btn.setAttribute("aria-label", `提出申請：${title}`);
+    btn.addEventListener("click", () => openCertAppeal(item));
+    body.append(btn);
   }
-  items.forEach((item, index) => {
-    const title = item["主名稱與級別"] || item["主名稱"] || `證書 ${index + 1}`;
-    const del = el("button", { type: "button", class: "cert-del", text: "刪除" });
-    del.setAttribute("aria-label", `刪除：${title}`);
-    del.addEventListener("click", async () => {
-      del.disabled = true;
-      try {
-        const r = await api("/api/certs/" + encodeURIComponent(item.id), { method: "DELETE" });
-        await refreshAfterCertChange(r);
-        toast("已刪除這張證書照片", "ok");
-        if ($("#field-dialog")?.open && fieldDialogState.field === "相關證照名稱") {
-          $("#field-dialog-body").replaceChildren(certUploadPanel("d_cert_"));
-        }
-      } catch (e) {
-        toast(e.detail || "刪除失敗", "err");
-        del.disabled = false;
-      }
-    });
-    list.append(el("li", { class: "cert-card" }, [
-      el("img", { src: item.photo_url, alt: title, width: "120", height: "90" }),
-      el("div", { class: "cert-card__body" }, [
-        el("p", { class: "cert-card__title", text: title }),
-        certFieldList(item),
-        del,
+  return wrap;
+}
+function certListNode(categoryId, role) {
+  const items = certsInCategory(categoryId);
+  const box = el("div", { class: "cert-group" });
+  if (!items.length) {
+    const row = certBoardRows().find((item) => item.id === categoryId);
+    const need = row?.roles?.[role] === "必備";
+    box.append(el("div", { class: "cert-empty-row" }, [
+      el("p", { class: "cert-empty" + (need ? " cert-empty--need" : ""), text: need ? "還缺" : "還沒有" }),
+    ]));
+    return box;
+  }
+  items.forEach((item) => box.append(certLineNode(item)));
+  return box;
+}
+function roleMarkNode(mark) {
+  const text = mark || "—";
+  const kind = text === "必備" ? "need" : (text === "加分標記" ? "plus" : (text === "不易扣分" ? "soft" : "none"));
+  return el("span", { class: "cert-mark cert-mark--" + kind, text });
+}
+function roleMissingCount(demand) {
+  return certBoardRows().filter((row) => (
+    row.id !== "unsorted"
+    && row.roles?.[demand] === "必備"
+    && !certsInCategory(row.id).length
+  )).length;
+}
+function certRoleSwitch(idPrefix, onPick) {
+  const name = idPrefix + "role";
+  const legendId = name + "-legend";
+  const group = el("div", {
+    class: "scope-switch value-pick--roles cert-role-switch",
+    role: "radiogroup",
+    "aria-labelledby": legendId,
+  });
+  ROLES.forEach(([text, value]) => {
+    const miss = roleMissingCount(value);
+    const input = el("input", { type: "radio", name, value });
+    if (value === state.certDemand) input.checked = true;
+    input.addEventListener("change", () => { if (input.checked) onPick(value); });
+    const label = el("label", {}, [
+      input,
+      el("span", { text }),
+      el("span", {
+        class: "cert-role-dot" + (miss ? " cert-role-dot--miss" : " cert-role-dot--ok"),
+        text: miss ? String(miss) : "",
+        "aria-hidden": "true",
+      }),
+    ]);
+    label.setAttribute("aria-label", miss ? `${text}，還缺 ${miss} 項` : `${text}，沒有缺項`);
+    group.append(label);
+  });
+  return el("fieldset", { class: "value-pick value-pick--roles" }, [
+    el("legend", { id: legendId, text: "角色" }),
+    group,
+  ]);
+}
+function certBoard(idPrefix = "cert_") {
+  const wrap = el("div", { class: "cert-board" });
+  wrap.append(certRoleSwitch(idPrefix, (value) => {
+    state.certDemand = value;
+    renderValue();
+    renderEdit();
+    if ($("#field-dialog")?.open && fieldDialogState.field === "相關證照名稱") {
+      $("#field-dialog-body").replaceChildren(certBoard("d_cert_"));
+    }
+  }));
+  const table = el("table", { class: "cert-table" });
+  const head = el("tr", {}, [
+    el("th", { class: "cert-col-level", scope: "col" }, [
+      el("span", { class: "cert-level-tag", text: "層級" }),
+    ]),
+    el("th", { class: "cert-col-name", scope: "col", text: "類別" }),
+    el("th", { class: "cert-col-certs", scope: "col", text: "已上傳證書" }),
+    ...ROLES.map(([, demand]) => el("th", {
+      class: "cert-col-role" + (demand === state.certDemand ? " is-current" : ""),
+      scope: "col",
+      text: roleLabel(demand),
+    })),
+  ]);
+  table.append(el("thead", {}, [head]));
+  const body = el("tbody");
+  certBoardRows().forEach((row) => {
+    if (row.id === "unsorted" && !certsInCategory("unsorted").length) return;
+    const levelKey = row.level === "共通門檻" ? "gate" : (row.level === "能力職能" ? "skill" : (row.level === "隱性加分" ? "bonus" : "other"));
+    const nameLine = el("span", { class: "cert-name-row" }, [
+      el("span", { class: "cert-name", text: row.name }),
+    ]);
+    const recognized = String(row.recognized || "").trim();
+    if (recognized) {
+      const info = el("button", { type: "button", class: "cert-info" }, [
+        el("img", { src: "/static/ICON/info.png", alt: "", width: "22", height: "22", "aria-hidden": "true" }),
+      ]);
+      info.setAttribute("aria-label", `${row.name}說明`);
+      info.addEventListener("click", () => openCertInfo(row.name, recognized));
+      nameLine.append(info);
+    }
+    const nameCell = el("th", { class: "cert-col-name", scope: "row" }, [
+      el("span", { class: "cert-level-inline", "data-level": levelKey, text: row.level }),
+      nameLine,
+    ]);
+    body.append(el("tr", { "data-level": levelKey }, [
+      el("td", { class: "cert-col-level" }, [
+        el("span", { class: "cert-level-tag", "data-level": levelKey, text: row.level }),
       ]),
+      nameCell,
+      el("td", { class: "cert-col-certs" }, [certListNode(row.id, state.certDemand)]),
+      ...ROLES.map(([, demand]) => el("td", {
+        class: "cert-col-role" + (demand === state.certDemand ? " is-current" : ""),
+      }, [roleMarkNode(row.roles?.[demand])])),
     ]));
   });
-  if (items.length) wrap.append(list);
+  table.append(body);
+  wrap.append(el("div", {
+    class: "cert-table-wrap",
+    tabindex: "0",
+    role: "region",
+    "aria-label": "證書對照",
+  }, [table]));
+
+  const fileId = idPrefix + "file";
+  const progressId = idPrefix + "progress";
+  const pick = el("label", { class: "cert-upload", for: fileId }, ["上傳證書"]);
+  const file = el("input", {
+    id: fileId, name: "cert_photo", type: "file",
+    accept: "image/jpeg,image/png,image/webp,image/gif,application/pdf",
+    multiple: true, class: "cert-file",
+  });
+  const progress = el("progress", { id: progressId, class: "cert-progress" });
+  const progressLabel = el("label", { for: progressId, class: "cert-progress-label", text: "正在讀證書" });
+  const progressBox = el("div", { class: "cert-progress-box", hidden: true }, [progressLabel, progress]);
+  wrap.append(el("div", { class: "cert-upload-bar" }, [pick, file, progressBox]));
 
   file.addEventListener("change", async () => {
     const picked = [...(file.files || [])];
@@ -444,28 +658,542 @@ function certUploadPanel(idPrefix = "cert_") {
         if (!res.ok) throw new Error(data.detail || "上傳失敗");
         await refreshAfterCertChange(data);
       }
-      toast("證書照片已上傳，文字已自動讀出", "ok");
+      toast("證書已上傳", "ok");
       if ($("#field-dialog")?.open && fieldDialogState.field === "相關證照名稱") {
-        $("#field-dialog-body").replaceChildren(certUploadPanel("d_cert_"));
+        $("#field-dialog-body").replaceChildren(certBoard("d_cert_"));
       }
     } catch (e) {
       toast(e.message || e.detail || "上傳失敗", "err");
     } finally {
       progressBox.hidden = true;
       file.disabled = false;
-      file.focus();
     }
   });
   return wrap;
 }
-function certCard() {
-  return el("div", { class: "card" }, [
-    el("h2", { text: "證書" }),
-    certUploadPanel("f_cert_"),
+function certUploadPanel(idPrefix = "cert_") {
+  return certBoard(idPrefix);
+}
+function certCard(options = {}) {
+  const showValue = !!options.showValue;
+  const title = el("h2", { text: "證書" });
+  return el("section", { class: "cert-board-shell" }, [
+    el("article", { class: "card cert-board-card" + (showValue ? " cert-board-card--value" : "") }, showValue
+      ? [
+          el("div", { class: "cert-board-head" }, [
+            title,
+            cardAmountNode(certCountAmount()),
+          ]),
+          certCountTierNode(),
+          certBoard("f_cert_"),
+        ]
+      : [
+          title,
+          certBoard("f_cert_"),
+        ]),
   ]);
+}
+function openCertInfo(title, text) {
+  const dialog = $("#cert-info-dialog");
+  const heading = $("#cert-info-title");
+  const body = $("#cert-info-text");
+  if (!dialog || !heading || !body) return;
+  heading.textContent = title || "說明";
+  body.textContent = text || "";
+  if (!dialog.open) dialog.showModal();
+}
+function initCertInfoDialog() {
+  const dialog = $("#cert-info-dialog");
+  if (!dialog) return;
+  dialog.addEventListener("close", () => { dialog.returnValue = ""; });
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e); });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e)) dialog.close();
+    });
+  }
+}
+let certAppealTarget = null;
+function openCertAppeal(item) {
+  certAppealTarget = item;
+  const dialog = $("#cert-appeal-dialog");
+  if (dialog && !dialog.open) dialog.showModal();
+}
+function initCertAppealDialog() {
+  const dialog = $("#cert-appeal-dialog");
+  if (!dialog) return;
+  dialog.addEventListener("close", async () => {
+    const ok = dialog.returnValue === "ok";
+    dialog.returnValue = "";
+    const item = certAppealTarget;
+    certAppealTarget = null;
+    if (!ok || !item?.id) return;
+    try {
+      const data = await api("/api/certs/" + encodeURIComponent(item.id) + "/appeal", { method: "POST" });
+      await refreshAfterCertChange(data);
+      toast("已提出申請", "ok");
+    } catch (e) {
+      toast(e.detail || "申請沒送出", "err");
+    }
+  });
+}
+function renderNoticeBell() {
+  const count = Number(state.profile?.notice_unread || 0);
+  const badge = $("#notice-count");
+  const bell = $("#notice-bell");
+  if (badge) {
+    badge.hidden = count < 1;
+    badge.textContent = count > 9 ? "9+" : String(count);
+  }
+  if (bell) bell.setAttribute("aria-label", count ? `通知，有 ${count} 則新訊息` : "通知");
+}
+function renderNoticeList() {
+  const list = $("#notice-list");
+  if (!list) return;
+  const items = Array.isArray(state.profile?.notices) ? state.profile.notices : [];
+  list.replaceChildren();
+  if (!items.length) {
+    list.append(el("p", { class: "cert-empty", text: "目前沒有通知" }));
+    return;
+  }
+  items.forEach((item) => {
+    list.append(el("article", { class: "notice-item" + (item.read ? "" : " notice-item--new") }, [
+      el("p", { class: "notice-item__title", text: item.title || "通知" }),
+      el("p", { class: "notice-item__body", text: item.body || "" }),
+    ]));
+  });
+}
+function initNoticeBell() {
+  const bell = $("#notice-bell");
+  const dialog = $("#notice-dialog");
+  if (!bell || !dialog) return;
+  bell.addEventListener("click", async () => {
+    try {
+      const data = await api("/api/notices");
+      if (state.profile) {
+        state.profile.notices = data.notices || [];
+        state.profile.notice_unread = data.notice_unread || 0;
+      }
+    } catch (e) { /* 仍打開現有通知 */ }
+    renderNoticeList();
+    if (!dialog.open) dialog.showModal();
+    try {
+      const read = await api("/api/notices/read", { method: "POST" });
+      if (state.profile) {
+        state.profile.notices = read.notices || [];
+        state.profile.notice_unread = 0;
+      }
+      renderNoticeBell();
+    } catch (e) { /* 已讀失敗不擋查看 */ }
+  });
+}
+const startYearState = {
+  recognized: false, year: "", savedYear: "", uploaded: false,
+  fileName: "", fileUrl: "", mime: "", note: "",
+};
+function dbStartYear() {
+  return String(state.profile?.fields?.["服務起始年"] || "").trim();
+}
+function keepSavedStartYear() {
+  startYearState.savedYear = startYearState.savedYear || dbStartYear();
+  startYearState.year = startYearState.savedYear;
+  startYearState.note = "";
+}
+function syncStartYearSave() {
+  const save = $("#field-dialog-save");
+  if (!save || fieldDialogState.field !== "服務起始年" || fieldDialogState.askingLeave) return;
+  save.disabled = !startYearState.recognized;
+}
+function startYearNotice(detail) {
+  const text = String(detail || "");
+  if (/圖片|pdf|PDF/.test(text)) return "請改傳圖片或 PDF";
+  return "上傳沒成功，請再傳一次";
+}
+function pickedContractName(file) {
+  return String(file?.name || "").trim();
+}
+function contractFileName(contract, fallback = "") {
+  return String(fallback || contract?.original_name || "").trim();
+}
+function isContractImage(mime, name) {
+  return /^image\//.test(String(mime || "")) || /\.(jpe?g|png|webp|gif)$/i.test(String(name || ""));
+}
+function fillStartYearFromContract(contract, { applyRecognizedYear = false } = {}) {
+  const year = String(contract?.start_year || "").trim();
+  startYearState.uploaded = Boolean(contract?.filename || contract?.file_url);
+  startYearState.fileName = contractFileName(contract);
+  startYearState.fileUrl = String(contract?.file_url || "");
+  startYearState.mime = String(contract?.mime || "");
+  startYearState.note = "";
+  if (applyRecognizedYear && contract?.status === "recognized" && year) {
+    startYearState.recognized = true;
+    startYearState.year = year;
+    return;
+  }
+  startYearState.recognized = Boolean(contract?.status === "recognized" && year);
+  keepSavedStartYear();
+  if (!startYearState.uploaded) {
+    startYearState.fileName = "";
+    startYearState.fileUrl = "";
+    startYearState.mime = "";
+  }
+}
+function bindContractRipple(node) {
+  if (!node) return;
+  node.classList.add("contract-ripple-host");
+  node.addEventListener("pointerdown", (ev) => {
+    const rect = node.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height);
+    const ink = el("span", { class: "contract-ripple" });
+    ink.style.inlineSize = ink.style.blockSize = size + "px";
+    ink.style.left = (ev.clientX - rect.left - size / 2) + "px";
+    ink.style.top = (ev.clientY - rect.top - size / 2) + "px";
+    node.append(ink);
+    ink.addEventListener("animationend", () => ink.remove());
+  });
+}
+let pendingContractFileInput = null;
+function hasUploadedContract() {
+  return Boolean(startYearState.uploaded && (startYearState.fileName || startYearState.fileUrl));
+}
+function openContractFilePicker(fileInput) {
+  if (!fileInput || fileInput.disabled) return;
+  fileInput.click();
+}
+function requestContractPick(fileInput) {
+  if (!hasUploadedContract()) {
+    openContractFilePicker(fileInput);
+    return;
+  }
+  const dialog = $("#contract-replace-dialog");
+  if (!dialog) {
+    openContractFilePicker(fileInput);
+    return;
+  }
+  pendingContractFileInput = fileInput;
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+function initContractReplaceDialog() {
+  const dialog = $("#contract-replace-dialog");
+  const ok = $("#contract-replace-ok");
+  ok?.addEventListener("click", () => {
+    openContractFilePicker(pendingContractFileInput);
+  });
+  dialog?.addEventListener("close", () => {
+    pendingContractFileInput = null;
+    if (dialog) dialog.returnValue = "";
+  });
+}
+function startYearPanel(idPrefix = "d_") {
+  const wrap = el("div", { class: "contract-panel" });
+  const fileId = idPrefix + "contract_file";
+  const yearId = idPrefix + "服務起始年";
+  const progressId = idPrefix + "contract_progress";
+  const currentYear = dbStartYear();
+  const hintId = idPrefix + "contract_hint";
+  const existing = state.profile?.service_contract;
+  startYearState.savedYear = currentYear;
+  startYearState.year = currentYear;
+  startYearState.note = "";
+  if (existing?.filename) fillStartYearFromContract(existing);
+  else {
+    startYearState.recognized = false;
+    startYearState.uploaded = false;
+    startYearState.fileName = "";
+    startYearState.fileUrl = "";
+    startYearState.mime = "";
+  }
+
+  const uploadSection = el("section", { class: "contract-section" });
+  uploadSection.append(
+    el("h2", { class: "contract-section-title", text: "服務合約" }),
+    el("p", { class: "contract-lead", id: hintId, text: "請上傳服務合約。圖片或 PDF 都可以。" }),
+  );
+  const uploadCard = el("article", { class: "contract-card contract-upload-card" });
+  const pick = el("button", { type: "button", class: "contract-row contract-upload" }, [
+    el("span", { class: "contract-row-icon", "aria-hidden": "true", text: "＋" }),
+    el("span", { class: "contract-row-copy" }, [
+      el("span", { class: "contract-setting-label", text: "上傳合約" }),
+      el("span", { class: "contract-row-sub", text: "圖片或 PDF" }),
+    ]),
+    el("span", { class: "contract-setting-value", text: "選擇檔案" }),
+  ]);
+  const file = el("input", {
+    id: fileId, name: "service_contract", type: "file",
+    accept: "image/jpeg,image/png,image/webp,image/gif,application/pdf",
+    class: "cert-file", "aria-describedby": hintId,
+  });
+  const progress = el("progress", { id: progressId, class: "cert-progress" });
+  const progressLabel = el("label", { for: progressId, class: "hint", text: "讀取中" });
+  const progressBox = el("div", { class: "cert-progress-box", hidden: true }, [progressLabel, progress]);
+  const fileRow = el("div", { class: "contract-row contract-file-row", hidden: true });
+  const thumb = el("img", { class: "contract-thumb", alt: "", hidden: true });
+  const fileIcon = el("span", { class: "contract-file-icon", text: "PDF", hidden: true, "aria-hidden": "true" });
+  const fileCopy = el("span", { class: "contract-row-copy" });
+  const fileName = el("p", { class: "contract-file-name" });
+  const fileSub = el("p", { class: "contract-row-sub", text: "已上傳的合約" });
+  fileCopy.append(fileName, fileSub);
+  const again = el("button", { type: "button", class: "contract-again", text: "重新上傳" });
+  fileRow.append(thumb, fileIcon, fileCopy, again);
+  uploadCard.append(pick, file, progressBox, fileRow);
+  uploadSection.append(uploadCard);
+
+  const yearSection = el("section", { class: "contract-section" });
+  yearSection.append(el("h2", { class: "contract-section-title", text: "目前年份" }));
+  const yearCard = el("article", { class: "contract-card contract-year-card" });
+  const yearNote = el("p", { class: "contract-year-note", hidden: true });
+  const yearInput = el("input", {
+    id: yearId, name: "服務起始年", type: "text", inputmode: "numeric",
+    autocomplete: "off", autocorrect: "off", autocapitalize: "none", spellcheck: "false",
+    value: startYearState.year || currentYear,
+    readonly: true, "aria-readonly": "true",
+  });
+  yearCard.append(
+    el("div", { class: "contract-row contract-setting" }, [
+      el("span", { class: "contract-row-icon", "aria-hidden": "true", text: "年" }),
+      el("label", { for: yearId, class: "contract-setting-label", text: "開始服務年份" }),
+      yearInput,
+    ]),
+    yearNote,
+  );
+  yearSection.append(yearCard);
+  wrap.append(uploadSection, yearSection);
+  bindContractRipple(pick);
+  bindContractRipple(again);
+  pick.addEventListener("click", () => requestContractPick(file));
+  again.addEventListener("click", () => requestContractPick(file));
+
+  const paint = () => {
+    const hasFile = Boolean(startYearState.uploaded && (startYearState.fileName || startYearState.fileUrl));
+    pick.hidden = hasFile;
+    fileRow.hidden = !hasFile;
+    fileName.textContent = startYearState.fileName || "已上傳的合約";
+    fileSub.textContent = isContractImage(startYearState.mime, startYearState.fileName) ? "圖片合約" : "PDF 合約";
+    const image = isContractImage(startYearState.mime, startYearState.fileName);
+    thumb.hidden = !(hasFile && image && startYearState.fileUrl);
+    fileIcon.hidden = !(hasFile && !image);
+    if (hasFile && image && startYearState.fileUrl) {
+      thumb.src = startYearState.fileUrl + "?t=" + Date.now();
+      thumb.alt = startYearState.fileName || "合約圖片";
+    } else {
+      thumb.removeAttribute("src");
+    }
+    yearInput.value = startYearState.year || startYearState.savedYear || currentYear;
+    yearNote.hidden = true;
+    yearNote.textContent = "";
+    syncStartYearSave();
+  };
+  paint();
+
+  file.addEventListener("change", async () => {
+    const picked = file.files?.[0];
+    file.value = "";
+    if (!picked) return;
+    const name = String(picked.name || "").toLowerCase();
+    const okType = /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/.test(picked.type)
+      || /\.(jpe?g|png|webp|gif|pdf)$/.test(name);
+    if (!okType) {
+      toast("請改傳圖片或 PDF", "err");
+      return;
+    }
+    progressBox.hidden = false;
+    file.disabled = true;
+    const previous = {
+      recognized: startYearState.recognized,
+      uploaded: startYearState.uploaded,
+      year: startYearState.year,
+      fileName: startYearState.fileName,
+      fileUrl: startYearState.fileUrl,
+      mime: startYearState.mime,
+    };
+    startYearState.note = "";
+    paint();
+    try {
+      const body = new FormData();
+      body.append("file", picked);
+      const res = await fetch("/api/service-contract", { method: "POST", body, credentials: "same-origin" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "上傳失敗");
+      const originalName = pickedContractName(picked);
+      const contract = { ...(data.contract || {}), original_name: originalName || data.contract?.original_name || "" };
+      if (state.profile) state.profile.service_contract = contract;
+      fillStartYearFromContract(contract, { applyRecognizedYear: true });
+      if (originalName) startYearState.fileName = originalName;
+      if (startYearState.recognized && startYearState.year) toast("年份已填好", "ok");
+    } catch (e) {
+      Object.assign(startYearState, previous, { note: "" });
+      toast(startYearNotice(e.message || e.detail), "err");
+    } finally {
+      progressBox.hidden = true;
+      file.disabled = false;
+      paint();
+      file.focus();
+    }
+  });
+
+  return wrap;
 }
 function platformCaseText() {
   return String(state.profile?.readonly?.["平台上接案"] || "").trim();
+}
+const caseListOpen = { offcases: false, oncases: false };
+function caseRecordLines(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return [];
+  const lines = raw.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length > 1) return lines;
+  const numbered = raw.split(/(?=\(\d+\))/).map((line) => line.trim()).filter(Boolean);
+  return numbered.length > 1 ? numbered : lines;
+}
+function caseRecordCount(text) {
+  const intervals = parseCaseIntervals(text);
+  if (intervals.length) return intervals.length;
+  return caseRecordLines(text).length;
+}
+function caseStatsText(text) {
+  return `${caseRecordCount(text)}筆`;
+}
+function roleCaseCount() {
+  const n = Number(roleAmountRow()?.["平台服務量筆數"]);
+  return Number.isFinite(n) ? n : 0;
+}
+function roleCaseStatsText() {
+  return `${roleCaseCount()}件`;
+}
+function casePlainDate(text) {
+  const match = String(text || "").trim().replaceAll("-", "/").match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  if (!match) return null;
+  const year = +match[1], month = +match[2], day = +match[3];
+  if (typeof Temporal !== "undefined") {
+    try { return Temporal.PlainDate.from({ year, month, day }); } catch (e) { return null; }
+  }
+  if (month < 1 || month > 12 || day < 1 || day > caseDaysInMonth(year, month)) return null;
+  return { year, month, day };
+}
+function caseDateCompare(a, b) {
+  if (!a || !b) return 0;
+  if (typeof Temporal !== "undefined" && typeof Temporal.PlainDate?.compare === "function" && a.calendarId) {
+    return Temporal.PlainDate.compare(a, b);
+  }
+  return (a.year - b.year) || (a.month - b.month) || (a.day - b.day);
+}
+function caseMinusYears(date, years) {
+  if (!date) return null;
+  if (typeof date.subtract === "function") return date.subtract({ years });
+  const year = date.year - years;
+  const day = Math.min(date.day, caseDaysInMonth(year, date.month));
+  return { year, month: date.month, day };
+}
+function caseGivenDate() {
+  return casePlainDate(state.profile?.eval_date)
+    || (typeof Temporal !== "undefined" ? Temporal.Now.plainDateISO() : null)
+    || casePlainDate(`${new Date().getFullYear()}/${new Date().getMonth() + 1}/${new Date().getDate()}`);
+}
+function caseRecentYears(key) {
+  // 平台上接案看 1 年；平台外接案仍看 2 年。
+  return key === "oncases" ? 1 : 2;
+}
+function roleAmountRow() {
+  return (state.roleAmounts || []).find((item) => item.角色 === state.demand)
+    || (state.roleAmounts || [])[0]
+    || null;
+}
+function roleUpdateDate() {
+  return casePlainDate(roleAmountRow()?.update_datetime);
+}
+function roleServiceDays() {
+  const days = Number(roleAmountRow()?.服務天數);
+  return Number.isFinite(days) ? days : null;
+}
+function scopeTierAmount(domestic, overseas) {
+  return state.scope === "海外" ? overseas : domestic;
+}
+function oncasesTierNode() {
+  const days = roleServiceDays();
+  const overseas = state.scope === "海外";
+  return el("div", { class: "oncases-tier" }, [
+    tierLineNode(days == null ? "現在一年內 —" : `現在一年內 ${days}天`),
+    tierLineNode(`達到183天+${scopeTierAmount(100, 100)}元`),
+    tierLineNode(`達到245天+${scopeTierAmount(150, 150)}元`),
+    tierLineNode(`達到274天+${scopeTierAmount(200, 200)}元`),
+    tierLineNode(overseas ? `未滿3件${scopeTierAmount(-200, -200)}元` : `未滿2件${scopeTierAmount(-200, -200)}元`, true),
+    oncasesNoteLine(overseas ? "(年資超過2年且做滿3件才扣)" : "(年資超過1年且做滿2件才扣)"),
+  ]);
+}
+function caseAnchorDate(key) {
+  // 平台上接案以角色表該列的更新時間當現在，不用系統給定日。
+  if (key === "oncases") return roleUpdateDate();
+  return caseGivenDate();
+}
+function caseEndIsRecent(endDate, givenDate = caseGivenDate(), years = 2) {
+  if (!endDate || !givenDate) return false;
+  return caseDateCompare(endDate, caseMinusYears(givenDate, years)) >= 0;
+}
+function caseDisplayRecords(text, recentYears = 2, given = caseGivenDate()) {
+  const records = caseRecordLines(text).map((line) => {
+    const match = line.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})\s*~\s*(\d{4})\/(\d{1,2})\/(\d{1,2})(.*)$/);
+    if (!match) return { line, start: null, end: null, startText: "", endText: "", tail: "" };
+    const startText = caseYmd(+match[1], +match[2], +match[3]);
+    const endText = caseYmd(+match[4], +match[5], +match[6]);
+    return {
+      line,
+      start: casePlainDate(startText),
+      end: casePlainDate(endText),
+      startText,
+      endText,
+      tail: match[7] || "",
+    };
+  });
+  records.sort((a, b) => {
+    if (!a.start || !b.start) return 0;
+    return caseDateCompare(b.start, a.start) || caseDateCompare(b.end, a.end);
+  });
+  return records.map((item, index) => ({
+    label: item.start ? `(${pad2(index + 1)}) ${item.startText}~${item.endText}${item.tail}` : item.line,
+    recent: item.end ? caseEndIsRecent(item.end, given, recentYears) : false,
+    recentYears,
+  }));
+}
+function caseLinesNode(records) {
+  return el("div", { class: "case-lines" }, records.map((item) => {
+    const years = item.recentYears || 2;
+    return el("div", {
+      class: "case-line " + (item.recent ? "case-line--recent" : "case-line--old"),
+    }, [
+      el("span", { text: item.label }),
+      el("span", { class: "visually-hidden", text: item.recent ? `，近${years}年` : `，超過${years}年` }),
+    ]);
+  }));
+}
+function caseListNode(text, key, className) {
+  const records = caseDisplayRecords(text, caseRecentYears(key), caseAnchorDate(key));
+  const wrap = el("div", { class: className });
+  if (!records.length) return wrap;
+  const collapsed = records.length > 3;
+  wrap.append(caseLinesNode(collapsed ? records.slice(0, 2) : records));
+  if (!collapsed) return wrap;
+  const rest = records.slice(2);
+  const details = el("details", { class: "case-more" }, [
+    el("summary", { "aria-label": `展開其餘 ${rest.length} ${key === "oncases" ? "件" : "筆"}` }, [
+      el("span", { class: "case-more__dots", "aria-hidden": "true" }, [
+        el("span"), el("span"), el("span"),
+      ]),
+    ]),
+    caseLinesNode(rest),
+  ]);
+  if (caseListOpen[key]) details.open = true;
+  details.addEventListener("toggle", () => {
+    caseListOpen[key] = details.open;
+    layoutStatusRows();
+  });
+  wrap.append(details);
+  return wrap;
 }
 function recognizedTenureText() {
   return String(state.profile?.readonly?.["承認年資"] || "").trim();
@@ -480,7 +1208,78 @@ function satisfactionText() {
   return String(state.profile?.readonly?.["客戶滿意度"] || "").trim();
 }
 function satisfactionNote() {
-  return String(state.profile?.readonly?.["客戶滿意度說明"] || "來源：滿意度調查表；時間範圍：近2年").trim();
+  return String(state.profile?.readonly?.["客戶滿意度說明"] || "來源：平台客戶評分；時間範圍：近2年").trim();
+}
+function satisfactionMetaNode() {
+  const note = satisfactionNote();
+  const splitAt = note.indexOf("；");
+  const source = splitAt >= 0 ? note.slice(0, splitAt) : note;
+  const range = splitAt >= 0 ? note.slice(splitAt + 1).trim() : "";
+  if (!range) return el("p", { class: "value-status__note", text: source });
+  const dateStart = range.indexOf("（");
+  const rangeLabel = dateStart >= 0 ? range.slice(0, dateStart) : range;
+  const rangeDates = dateStart >= 0 ? range.slice(dateStart) : "";
+  return el("div", { class: "sat-meta" }, [
+    el("p", { class: "sat-meta__source", text: source }),
+    el("p", { class: "sat-meta__range", text: rangeDates ? `${rangeLabel}${rangeDates}` : rangeLabel }),
+  ]);
+}
+function satisfactionReviews() {
+  const rows = state.profile?.readonly?.["客戶滿意度紀錄"];
+  return Array.isArray(rows) ? rows : [];
+}
+function terminationTierNode() {
+  return el("div", { class: "oncases-tier" }, [
+    tierLineNode(`近2年0%+${scopeTierAmount(50, 150)}元`),
+    certThresholdLine(),
+    tierLineNode(`近2年超過10%${scopeTierAmount(-100, -200)}元`, true),
+  ]);
+}
+function satisfactionTierNode() {
+  const overseas = state.scope === "海外";
+  return el("div", { class: "oncases-tier" }, [
+    tierLineNode(`達到4.5分+${scopeTierAmount(50, 150)}元`),
+    certThresholdLine(),
+    tierLineNode(`未滿4分${scopeTierAmount(-100, -200)}元`, true),
+    oncasesNoteLine(overseas ? "(年資超過2年且做滿3件才扣)" : "(年資超過1年且做滿2件才扣)"),
+  ]);
+}
+function satisfactionAverageNode() {
+  const text = satisfactionText();
+  if (!text) return null;
+  return el("div", { class: "sat-avg" }, [
+    el("p", { class: "sat-avg__label", text: "平均分數" }),
+    el("p", { class: "sat-avg__score" }, [
+      el("span", { class: "sat-avg__num", text }),
+      el("span", { class: "sat-avg__unit", text: "分" }),
+    ]),
+  ]);
+}
+const satListOpen = { open: false };
+function satisfactionListNode() {
+  const reviews = satisfactionReviews();
+  if (!reviews.length) return null;
+  const lines = reviews.map((item, index) => el("div", { class: "sat-line" }, [
+    el("span", { text: item.date ? `(${pad2(index + 1)}) ${item.date}  ${item.score || ""}` : `(${pad2(index + 1)}) ${item.score || ""} 分` }),
+  ]));
+  const wrap = el("div", { class: "sat-lines" }, lines.slice(0, reviews.length > 3 ? 2 : reviews.length));
+  if (reviews.length <= 3) return wrap;
+  const rest = lines.slice(2);
+  const details = el("details", { class: "case-more" }, [
+    el("summary", { "aria-label": `展開其餘 ${rest.length} 筆` }, [
+      el("span", { class: "case-more__dots", "aria-hidden": "true" }, [
+        el("span"), el("span"), el("span"),
+      ]),
+    ]),
+    el("div", { class: "sat-lines" }, rest),
+  ]);
+  if (satListOpen.open) details.open = true;
+  details.addEventListener("toggle", () => {
+    satListOpen.open = details.open;
+    layoutStatusRows();
+  });
+  wrap.append(details);
+  return wrap;
 }
 function terminationNote() {
   return String(state.profile?.readonly?.["解約紀錄說明"] || "來源：合約記錄；時間範圍：全部已解約合約").trim();
@@ -543,17 +1342,12 @@ function dataStatusItems() {
   const onText = platformCaseText();
   const termCount = terminationCount();
   const rows = [
-    { key: "start", name: "開始服務的年份", value: startYear ? `${startYear}年` : "", field: "服務起始年", statusKey: "服務起始年", self: true },
+    { key: "start", name: "開始服務年份", value: startYear ? `${startYear}年` : "", field: "服務起始年", statusKey: "服務起始年", self: true },
     { key: "tenure", name: "承認年資", note: recognizedTenureNote(), value: recognizedTenureText() || "0年", self: false, status: "complete", tone: "ok" },
-    { key: "offcases", name: "平台外接案", value: fieldText("自訂接案日期"), field: "自訂接案日期", statusKey: "自訂接案日期", self: true },
-    { key: "oncases", name: "平台上接案", note: "資料來源由{合約記錄}統計", value: onText, self: false, status: fillStatus("平台上接案", !!onText) },
-    certRoleRow("月嫂", "月嫂"),
-    certRoleRow("保母", "托育保母"),
-    certRoleRow("育嬰師", "育嬰師"),
-    certRoleRow("幼兒管家", "幼兒管家"),
-    { key: "train", name: "其他上過的課", value: fieldText("受訓單位名稱"), field: "受訓單位名稱", statusKey: "受訓單位名稱", self: true },
-    { key: "survey", name: "客戶滿意度", note: satisfactionNote(), value: satText, self: false, status: fillStatus("客戶滿意度", !!satText), tone: satText ? "ok" : "gap" },
-    { key: "term", name: "解約紀錄", note: terminationNote(), value: termCount ? terminationText() : "無解約紀錄", self: false, status: "complete", tone: termCount ? "bad" : "ok" },
+    { key: "offcases", name: "平台外接案", value: fieldText("自訂接案日期"), field: "自訂接案日期", statusKey: "自訂接案日期", self: true, stat: caseStatsText(fieldText("自訂接案日期")), cases: true },
+    { key: "oncases", name: "平台上接案", note: "資料來源由{月嫂資料/客服接案日期}統計", value: onText, self: false, status: fillStatus("平台上接案", !!onText), stat: roleCaseStatsText(), cases: true },
+    { key: "survey", name: "客戶平均滿意度", note: satisfactionNote(), value: satText, self: false, status: fillStatus("客戶滿意度", !!satText), tone: satText ? "ok" : "gap" },
+    { key: "term", name: "因服務者緣故解約率", note: terminationNote(), value: termCount ? terminationText() : "無解約紀錄", self: false, status: "complete", tone: termCount ? "bad" : "ok" },
   ];
   return rows.map((row) => {
     const status = row.status || fillStatus(row.statusKey, !!String(row.value || "").trim());
@@ -580,7 +1374,9 @@ function layoutStatusRows() {
     if (!row.getClientRects().length) return;
     const line = parseFloat(getComputedStyle(stateEl).lineHeight) || 22;
     const lines = stateEl.getBoundingClientRect().height / line;
-    if (lines > 2.2) row.classList.add("value-status__row--stack");
+    const overflows = stateEl.scrollWidth > stateEl.clientWidth + 1
+      || [...stateEl.querySelectorAll(".case-lines")].some((item) => item.scrollWidth > item.clientWidth + 1);
+    if (lines > 2.2 || overflows) row.classList.add("value-status__row--stack");
   });
 }
 let statusRowObserver;
@@ -724,7 +1520,7 @@ function renderValue() {
     el("p", { class: "net-hero__cap", text: `${roleLabel(state.demand)}・${state.scope}` }),
     el("p", { class: "net-hero__cap", text: "您目前每天的個人加值" }),
     el("div", {}, [
-      el("span", { class: "net-hero__val", text: (q.net >= 0 ? "+" : "") + q.net }),
+      el("span", { class: "net-hero__val", text: (roleTotalAmount() >= 0 ? "+" : "") + roleTotalAmount() }),
       el("span", { class: "net-hero__unit", text: " 元/日" }),
     ]),
     el("p", { class: "net-hero__lead", text: "把資料寫正確、寫完整，金額會依最新資料重新計算。" }),
@@ -751,14 +1547,65 @@ function renderValue() {
         el("ul", { class: "value-status__reasons" }, terminationReasons().map((reason) => el("li", { text: reason }))),
         el("p", { class: "value-status__summary", text: terminationSummary() || `${terminationCount()}筆 | ${terminationDates().join("、")}` }),
       ])
-      : el("div", { class: stateClass, text: stateText });
-    const row = el("li", { class: "value-status__row" }, [
-      el("div", { class: "value-status__copy" }, [
-        el("div", { class: "value-status__name", text: item.name }),
-        item.note ? el("p", { class: "value-status__note", text: item.note }) : null,
-        stateNode,
-      ]),
-    ]);
+      : (item.cases && item.status === "complete"
+        ? caseListNode(item.value, item.key, stateClass)
+        : el("div", { class: stateClass, text: stateText }));
+    const row = el("li", {
+      class: "value-status__row"
+        + (item.key === "start" ? " value-status__row--start" : "")
+        + (item.key === "oncases" ? " value-status__row--oncases" : "")
+        + (item.key === "survey" ? " value-status__row--survey" : "")
+        + (item.key === "term" ? " value-status__row--term" : ""),
+    }, item.key === "start"
+      ? [
+          el("div", { class: "value-status__name", text: item.name }),
+          startYearMoneyNode(),
+          el("div", { class: "value-status__copy" }, [
+            startYearTierNode(),
+            stateNode,
+          ]),
+        ]
+      : item.key === "oncases"
+      ? [
+          el("div", { class: "value-status__name", text: item.name }),
+          cardAmountNode(roleCardAmount("平台服務量")),
+          el("div", { class: "value-status__copy" }, [
+            oncasesTierNode(),
+            item.note ? el("p", { class: "value-status__note", text: item.note }) : null,
+            item.stat ? el("p", { class: "value-status__stat", text: item.stat }) : null,
+            stateNode,
+          ]),
+        ]
+      : item.key === "survey"
+      ? [
+          el("div", { class: "value-status__name", text: item.name }),
+          cardAmountNode(roleCardAmount("滿意度")),
+          el("div", { class: "value-status__copy" }, [
+            satisfactionTierNode(),
+            satisfactionMetaNode(),
+            satisfactionAverageNode(),
+            satisfactionListNode() || stateNode,
+          ]),
+        ]
+      : item.key === "term"
+      ? [
+          el("div", { class: "value-status__name", text: item.name }),
+          cardAmountNode(roleCardAmount("合約")),
+          el("div", { class: "value-status__copy" }, [
+            terminationTierNode(),
+            item.note ? el("p", { class: "value-status__note", text: item.note }) : null,
+            item.stat ? el("p", { class: "value-status__stat", text: item.stat }) : null,
+            stateNode,
+          ]),
+        ]
+      : [
+          el("div", { class: "value-status__copy" }, [
+            el("div", { class: "value-status__name", text: item.name }),
+            item.note ? el("p", { class: "value-status__note", text: item.note }) : null,
+            item.stat ? el("p", { class: "value-status__stat", text: item.stat }) : null,
+            stateNode,
+          ]),
+        ]);
     if (item.self) {
       const btn = el("button", { type: "button", class: actionBtnClass(item.status), text: copy.btn });
       btn.setAttribute("aria-label", `${copy.btn}：${item.name}`);
@@ -774,17 +1621,21 @@ function renderValue() {
     el("p", { class: "hint", text: "順序固定。看按鈕就知道要不要點進去：紅色「補資料」是還沒寫，棕色「加資料」是還不完整，紫色外框「編輯」是已寫完整、仍可再改。平台外接案可以自己填；平台上接案、客戶滿意度和解約由平台記錄，不能自己改。" }),
     list,
   ]));
+  root.append(certCard({ showValue: true }));
   watchStatusRows();
   requestAnimationFrame(layoutStatusRows);
 }
 
 const fieldDialogState = { field: "", original: "", askingLeave: false };
 function dialogControl() {
-  return document.querySelector("#field-dialog-form [name]");
+  return document.querySelector("#field-dialog-form [name]:not([type=file])");
 }
 function dialogValue() {
   if (fieldDialogState.field === "相關證照名稱") {
     return String(certItems().length) + "|" + fieldText("相關證照名稱");
+  }
+  if (fieldDialogState.field === "服務起始年") {
+    return startYearState.recognized ? startYearState.year : String(fieldDialogState.original || "");
   }
   if (fieldDialogState.field === "自訂接案日期") return serializeCaseIntervals(caseEditor.intervals);
   const ctl = dialogControl();
@@ -799,12 +1650,18 @@ function setDialogLeave(asking) {
   const save = $("#field-dialog-save");
   if (note) note.hidden = !asking;
   if (cancel) cancel.textContent = asking ? "繼續編輯" : "取消";
-  if (save) save.textContent = asking ? "離開" : (fieldDialogState.field === "相關證照名稱" ? "完成" : "儲存並重算");
+  if (save) {
+    save.textContent = asking ? "離開" : (fieldDialogState.field === "相關證照名稱" ? "完成" : "儲存並重算");
+    if (asking) save.disabled = false;
+    else syncStartYearSave();
+  }
   if (asking) cancel?.focus();
 }
 function closeFieldDialog() {
   const dialog = $("#field-dialog");
   setDialogLeave(false);
+  const save = $("#field-dialog-save");
+  if (save) save.disabled = false;
   if (dialog?.open) dialog.close();
 }
 function requestCloseFieldDialog() {
@@ -866,23 +1723,42 @@ function serializeCaseIntervals(list) {
 function renderCaseEditor() {
   const body = $("#field-dialog-body");
   if (!body) return;
-  const list = caseEditor.intervals.length
+  const count = caseEditor.intervals.length;
+  const list = count
     ? el("ol", { class: "case-editor__list", role: "list" }, caseEditor.intervals.map((item, index) => {
       const range = `${item.start}~${item.end}`;
-      const del = el("button", { type: "button", class: "case-card__del", "aria-label": `刪除 ${range}` }, ["×"]);
+      const del = el("button", { type: "button", class: "case-card__del", "aria-label": `刪除 ${range}` }, [
+        el("span", { "aria-hidden": "true", text: "×" }),
+      ]);
       del.addEventListener("click", () => askDeleteCase(index));
       return el("li", {}, [
-        el("article", { class: "case-card" }, [
-          el("p", { text: range }),
-          del,
+        el("article", { class: item.fresh ? "case-card case-card--new" : "case-card" }, [
+          el("header", {}, [
+            el("p", { class: "case-card__index", text: pad2(index + 1) }),
+            el("h2", { class: "visually-hidden", text: `第 ${index + 1} 筆` }),
+            item.fresh ? el("span", { class: "case-card__new", text: "新" }) : null,
+          ]),
+          el("dl", { class: "case-card__dates" }, [
+            el("div", {}, [el("dt", { class: "visually-hidden", text: "開始" }), el("dd", { text: item.start })]),
+            el("div", {}, [
+              el("span", { class: "case-card__sep", "aria-hidden": "true", text: "~" }),
+              el("dt", { class: "visually-hidden", text: "結束" }),
+              el("dd", { text: item.end }),
+            ]),
+          ]),
+          el("footer", {}, [del]),
         ]),
       ]);
     }))
     : el("p", { class: "case-editor__empty", text: "目前還沒有平台外接案。" });
-  const add = el("button", { type: "button", class: "case-editor__add", id: "case-editor-add" }, ["新增"]);
+  const add = el("button", { type: "button", class: "case-editor__add", id: "case-editor-add" }, [
+    el("span", { "aria-hidden": "true", text: "＋" }),
+    "新增",
+  ]);
   add.addEventListener("click", openCaseCalendar);
   body.replaceChildren(el("div", { class: "case-editor" }, [
-    el("p", { class: "hint", text: "一筆時間區間一張卡片。按新增後，在月曆上點兩下即可加入。" }),
+    el("p", { class: "case-editor__meta", text: count ? `目前共 ${count} 筆` : "還沒有紀錄" }),
+    el("p", { class: "hint", text: "一筆時間區間一張卡片。按「新增」後，在月曆上點兩下即可加入。" }),
     list,
     add,
   ]));
@@ -977,7 +1853,7 @@ function pickCaseDay(value) {
   }
   const start = value < caseEditor.start ? value : caseEditor.start;
   const end = value < caseEditor.start ? caseEditor.start : value;
-  caseEditor.intervals.push({ start, end });
+  caseEditor.intervals.push({ start, end, fresh: true });
   caseEditor.start = "";
   $("#case-cal-dialog")?.close();
   renderCaseEditor();
@@ -1013,7 +1889,7 @@ function openFieldDialog(fieldName, title) {
   if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
   heading.textContent = title || FIELD_META[fieldName]?.label || "編輯資料";
   if (fieldName === "相關證照名稱") {
-    body.replaceChildren(certUploadPanel("d_cert_"));
+    body.replaceChildren(certBoard("d_cert_"));
     const save = $("#field-dialog-save");
     if (save) save.textContent = "完成";
     if (!dialog.open) dialog.showModal();
@@ -1025,14 +1901,27 @@ function openFieldDialog(fieldName, title) {
     fieldDialogState.original = serializeCaseIntervals(caseEditor.intervals);
     renderCaseEditor();
     const save = $("#field-dialog-save");
-    if (save) save.textContent = "儲存並重算";
+    if (save) { save.disabled = false; save.textContent = "儲存並重算"; }
     if (!dialog.open) dialog.showModal();
     $("#case-editor-add")?.focus();
     return;
   }
+  if (fieldName === "服務起始年") {
+    startYearState.recognized = false;
+    startYearState.uploaded = false;
+    startYearState.savedYear = String(state.profile.fields?.["服務起始年"] || "");
+    startYearState.year = startYearState.savedYear;
+    heading.textContent = "開始服務年份";
+    body.replaceChildren(startYearPanel("d_"));
+    const save = $("#field-dialog-save");
+    if (save) { save.disabled = !startYearState.recognized; save.textContent = "儲存並重算"; }
+    if (!dialog.open) dialog.showModal();
+    $("#d_contract_file")?.focus();
+    return;
+  }
   body.replaceChildren(fieldNode(fieldName, state.profile, "d_"));
   const save = $("#field-dialog-save");
-  if (save) save.textContent = "儲存並重算";
+  if (save) { save.disabled = false; save.textContent = "儲存並重算"; }
   const control = dialogControl();
   if (control) control.setAttribute("autofocus", "");
   if (!dialog.open) dialog.showModal();
@@ -1048,6 +1937,11 @@ async function saveFieldDialog(e) {
     closeFieldDialog();
     return;
   }
+  if (fieldDialogState.field === "服務起始年" && !startYearState.recognized) {
+    const errBox = $("#field-dialog-error");
+    if (errBox) { errBox.hidden = false; errBox.textContent = "請先上傳合約。"; }
+    return;
+  }
   const form = e.currentTarget;
   if (!form.checkValidity()) {
     form.reportValidity();
@@ -1061,6 +1955,7 @@ async function saveFieldDialog(e) {
     const r = await api("/api/profile", { method: "PUT", body: JSON.stringify({ fields: { [fieldDialogState.field]: dialogValue() } }) });
     state.card = r.healthcard || state.card;
     state.quotes = r.quote || state.quotes;
+    applyRoleAmounts(r);
     if (r.history) state.history = r.history;
     const profile = await api("/api/profile").catch(() => null);
     if (profile) state.profile = profile;
@@ -1072,7 +1967,10 @@ async function saveFieldDialog(e) {
     if (errBox) { errBox.hidden = false; errBox.textContent = err.detail || "儲存失敗，請稍後再試。"; }
     toast(err.detail || "儲存失敗，請稍後再試。", "err");
   } finally {
-    if (save) { save.disabled = false; save.textContent = fieldDialogState.askingLeave ? "離開" : "儲存並重算"; }
+    if (save) {
+      save.textContent = fieldDialogState.askingLeave ? "離開" : "儲存並重算";
+      save.disabled = fieldDialogState.field === "服務起始年" && !fieldDialogState.askingLeave && !startYearState.recognized;
+    }
   }
 }
 const ROLE_PRESENT = "有";
@@ -1348,7 +2246,7 @@ async function saveRoleDialog(event) {
       return;
     }
     const existing = current.find((role) => role.role === box.name);
-    roles[box.name] = existing?.level || ROLE_PRESENT;
+    roles[box.name] = String(existing?.raw || "").trim() || ROLE_PRESENT;
   });
   if (save) { save.disabled = true; save.textContent = "儲存中…"; }
   try {
@@ -1448,7 +2346,7 @@ const FIELD_META = {
   "連絡電話": { label: "其他聯絡電話", type: "tel", inputmode: "tel", hint: "市話或備用電話，沒有可留空。例如：04-12345678" },
   "Email": { label: "電子信箱", type: "email", hint: "例如：abc@gmail.com，沒有可留空" },
   "居住地址": { label: "居住地區", type: "text", hint: "方便安排就近案件。例如：台中市西屯區" },
-  "服務起始年": { label: "開始做月嫂的年份", type: "text", inputmode: "numeric", pattern: "(19|20)\\d{2}", hint: "您從哪一年開始做月嫂？例如：2016", honest: true },
+  "服務起始年": { label: "開始服務年份", type: "text", inputmode: "numeric", pattern: "(19|20)\\d{2}", readonly: true },
   "是否有保母證": { label: "是否有保母證", type: "select", options: ["", "有", "沒有"], hint: "有保母技術士證請選「有」", honest: true },
   "是否有良民證": { label: "是否有良民證", type: "select", options: ["", "有", "沒有"], hint: "警察局開立的良民證" },
   "受訓單位名稱": { label: "上過課的單位", type: "textarea", hint: "例如：YesMa全球華人月嫂培訓中心、OO月子餐研習", honest: true },
@@ -1463,7 +2361,7 @@ const SECTIONS = [
 ];
 
 function renderEdit() {
-  const root = $("#edit-root"); root.replaceChildren();
+  const root = $("#edit-root"); if (!root) return; root.replaceChildren();
   const p = state.profile; if (!p) return;
 
   root.append(el("div", { class: "edit-intro", html:
@@ -1494,7 +2392,7 @@ function renderEdit() {
 
   const status = $("#save-status");
   if (status) status.textContent = "改好後按右邊儲存";
-  syncSaveBar(document.getElementById("tab-edit")?.getAttribute("aria-selected") === "true" ? "tab-edit" : "tab-value");
+  syncSaveBar("tab-value");
 
   form.addEventListener("input", updateEditProgress);
   form.addEventListener("submit", onSaveProfile);
@@ -1539,7 +2437,7 @@ function fieldNode(name, p, idPrefix = "f_") {
   return el("div", { class: "field" + (gapText ? " field--gap" : "") }, [label, hint, control, gap, err]);
 }
 function sectionCard(title, names, p) {
-  return el("div", { class: "card" }, [el("h2", { text: title }), ...names.map((n) => fieldNode(n, p)).filter(Boolean)]);
+  return el("div", { class: "card" }, [el("h2", { text: title }), ...names.map((n) => n === "服務起始年" ? startYearPanel("f_") : fieldNode(n, p)).filter(Boolean)]);
 }
 function timeChipsCard(p) {
   const names = ["可4小時", "可9小時", "可24小時"];
@@ -1563,16 +2461,18 @@ function caseDatesCard(p) {
     el("h2", { text: "接案區間" }),
     el("fieldset", { class: "case-split" }, [
       el("legend", { text: "平台外接案" }),
+      el("p", { class: "value-status__stat", text: caseStatsText(fieldText("自訂接案日期")) }),
       el("p", { class: "hint", text: "只有這一部分可以自己填寫。" }),
       fieldNode("自訂接案日期", p),
     ]),
     el("fieldset", { class: "case-split case-split--locked" }, [
       el("legend", { text: "平台上接案" }),
-      el("p", { class: "value-status__note", text: "資料來源由{合約記錄}統計" }),
+      el("p", { class: "value-status__note", text: "資料來源由{月嫂資料/客服接案日期}統計" }),
+      el("p", { class: "value-status__stat", text: roleCaseStatsText() }),
       el("p", { class: "hint", text: "由平台記錄，不能自己改。" }),
       el("div", { class: "readonly-box readonly-box--block" }, [
         el("span", { text: "🔒" }),
-        el("span", { text: platform || "尚無平台資料" }),
+        platform ? caseListNode(platform, "oncases", "case-list") : el("span", { text: "尚無平台資料" }),
       ]),
     ]),
   ]);
@@ -1586,14 +2486,17 @@ function lockedCard() {
     el("h2", { text: "由系統維護的項目（無法編輯）" }),
     el("div", { class: "field field--locked" }, [
       el("label", {}, ["平台上接案", el("span", { class: "honest-tag", text: "系統維護" })]),
-      el("p", { class: "value-status__note", text: "資料來源由{合約記錄}統計" }),
+      el("p", { class: "value-status__note", text: "資料來源由{月嫂資料/客服接案日期}統計" }),
+      el("p", { class: "value-status__stat", text: roleCaseStatsText() }),
       el("div", { class: "readonly-box readonly-box--block" }, [
         el("span", { text: "🔒" }),
-        el("span", { text: platformCaseText() || "尚無平台資料。由平台記錄，無法自行修改。" }),
+        platformCaseText()
+          ? caseListNode(platformCaseText(), "oncases", "case-list")
+          : el("span", { text: "尚無平台資料。由平台記錄，無法自行修改。" }),
       ]),
     ]),
     el("div", { class: "field field--locked" }, [
-      el("label", {}, ["客戶滿意度", el("span", { class: "honest-tag", text: "系統維護" })]),
+      el("label", {}, ["客戶平均滿意度", el("span", { class: "honest-tag", text: "系統維護" })]),
       el("p", { class: "value-status__note", text: satisfactionNote() }),
       el("div", { class: "readonly-box readonly-box--block" }, [
         el("span", { text: "🔒" }),
@@ -1601,7 +2504,7 @@ function lockedCard() {
       ]),
     ]),
     el("div", { class: "field field--locked" }, [
-      el("label", {}, ["解約紀錄", el("span", { class: "honest-tag", text: "系統維護" })]),
+      el("label", {}, ["因服務者緣故解約率", el("span", { class: "honest-tag", text: "系統維護" })]),
       el("p", { class: "value-status__note", text: terminationNote() }),
       el("div", { class: "readonly-box readonly-box--block" + (terminationCount() ? " readonly-box--bad" : " readonly-box--ok") }, [
         el("span", { text: "🔒" }),
@@ -1621,10 +2524,12 @@ function collectFields() {
   const form = $("#edit-form"); const out = {};
   for (const ctl of form.querySelectorAll("input[name], select[name], textarea[name]")) {
     if (ctl.type === "file") continue;
+    if (ctl.name === "服務起始年") continue;
     const raw = ctl.value.trim();
     out[ctl.name] = ctl.type === "date" ? fromDateInput(raw) : raw;
   }
   for (const chip of form.querySelectorAll(".chip[data-field]")) out[chip.dataset.field] = chip.getAttribute("aria-pressed") === "true" ? "可" : "";
+  if (startYearState.recognized && startYearState.year) out["服務起始年"] = startYearState.year;
   return out;
 }
 function updateEditProgress() {
@@ -1650,11 +2555,13 @@ async function onSaveProfile(e) {
     const r = await api("/api/profile", { method: "PUT", body: JSON.stringify({ fields: collectFields() }) });
     state.card = r.healthcard || state.card;
     state.quotes = r.quote || state.quotes;
+    applyRoleAmounts(r);
     if (r.history) state.history = r.history;
     else {
       const quote = await api("/api/quote").catch(() => null);
       if (quote) {
         state.quotes = quote.quotes || state.quotes;
+        applyRoleAmounts(quote);
         state.history = quote.history || state.history;
       }
     }
@@ -1721,6 +2628,10 @@ async function bootApp() {
   initTabs();
   initFieldDialog();
   initCaseDialogs();
+  initContractReplaceDialog();
+  initCertInfoDialog();
+  initCertAppealDialog();
+  initNoticeBell();
   initCardDialogs();
   try {
     state.me = await api("/api/me");
@@ -1734,8 +2645,8 @@ async function bootApp() {
     api("/api/quote").catch(() => ({ quotes: [], history: {} })),
     api("/api/profile").catch(() => null),
   ]);
-  state.card = card; state.quotes = (quote && quote.quotes) || []; state.history = (quote && quote.history) || {}; state.profile = profile;
-  renderCard(); renderValue(); renderEdit();
+  state.card = card; state.quotes = (quote && quote.quotes) || []; applyRoleAmounts(quote); state.history = (quote && quote.history) || {}; state.profile = profile;
+  renderCard(); renderValue(); renderEdit(); renderNoticeBell();
   selectTab("tab-value");
 }
 

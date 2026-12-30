@@ -84,15 +84,19 @@ def extract_cert_fields(ocr_text: str, caregiver_name: str = "") -> dict[str, st
     if not issued:
         m = _DATE_ANY_RE.search(text)
         issued = _clean(m.group(1)) if m else ""
-    if not issuer:
+    if not issuer or len(issuer) < 3:
         for ln in lines:
-            if _ISSUER_HINT_RE.search(ln) and "證書" not in ln:
-                issuer = re.sub(r"^(發證單位|發證機關|主辦單位)[：:\s]*", "", ln)
+            cleaned = re.sub(r"^(發證單位|發證機關|發證機構|主辦單位)[：:\s]*", "", ln)
+            if _ISSUER_HINT_RE.search(cleaned) and "證書" not in cleaned and len(cleaned) >= 3:
+                issuer = cleaned
                 break
-    if not title:
+    if not title or title in {"證書", "證照"}:
         for ln in lines:
-            if _TITLE_HINT_RE.search(ln) and ln not in {holder, issuer}:
-                title = re.sub(r"^(主名稱|證書名稱|證照名稱)[：:\s]*", "", ln)
+            cleaned = re.sub(r"^(主名稱|證書名稱|證書名|證照名稱|課程名稱)[：:\s]*", "", ln)
+            if cleaned in {"證書", "證照"} or cleaned in {holder, issuer}:
+                continue
+            if _TITLE_HINT_RE.search(cleaned) or "技術士" in cleaned:
+                title = cleaned
                 break
     if title and level and level not in title:
         title_level = f"{title} {level}".strip()

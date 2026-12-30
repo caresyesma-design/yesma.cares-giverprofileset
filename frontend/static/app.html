@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#3d0075">
-  <title>我的專業檔案 ｜ YesMa Cares</title>
+  <title>個人資料卡</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="/static/styles/colors.css">
-  <link rel="stylesheet" href="/static/styles/app.css?v=story64">
+  <link rel="stylesheet" href="/static/styles/app.css?v=story175">
 </head>
 <body>
   <!-- 螢幕閱讀器即時公告區 -->
@@ -20,51 +21,21 @@
         <img src="/static/logo-yesma-cares.png" alt="YesMa Cares" width="381" height="168">
       </picture>
       <div class="appbar__user">
+        <button id="notice-bell" type="button" class="appbar__bell" aria-label="通知">
+          通知
+          <span id="notice-count" class="appbar__badge" hidden>0</span>
+        </button>
         <img id="user-avatar" class="appbar__avatar" alt="" width="36" height="36">
         <span id="user-name" class="appbar__name"></span>
         <button id="logout-btn" type="button" class="appbar__logout">登出</button>
       </div>
     </header>
 
-    <nav class="tabs" aria-label="功能頁籤" hidden>
-      <div class="tablist" role="tablist" aria-label="功能頁籤">
-        <button type="button" role="tab" id="tab-value" class="tab" aria-selected="true" aria-controls="panel-value">
-          <span class="tab__icon" aria-hidden="true">💎</span>個人加值
-        </button>
-        <button type="button" role="tab" id="tab-card" class="tab" aria-selected="false" aria-controls="panel-card">
-          <span class="tab__icon" aria-hidden="true">📊</span>統計圖表
-        </button>
-        <button type="button" role="tab" id="tab-edit" class="tab" aria-selected="false" aria-controls="panel-edit">
-          <span class="tab__icon" aria-hidden="true">✏️</span>編輯資料
-        </button>
-      </div>
-    </nav>
-
     <main class="page">
-      <!-- A2 個人加值（金額與補資料） -->
-      <section role="tabpanel" id="panel-value" aria-label="個人加值" tabindex="0" aria-readonly="true">
+      <section id="panel-value" aria-label="個人加值" tabindex="0" aria-readonly="true">
         <div id="value-root" class="panel-inner panel-inner--readonly"><p class="loading">載入中…</p></div>
       </section>
-
-      <!-- A1 統計圖表（健檢卡，唯讀） -->
-      <section role="tabpanel" id="panel-card" aria-labelledby="tab-card" hidden inert aria-readonly="true">
-        <div id="card-root" class="panel-inner panel-inner--readonly"><p class="loading">載入中…</p></div>
-      </section>
-
-      <!-- B 編輯資料 -->
-      <section role="tabpanel" id="panel-edit" aria-labelledby="tab-edit" hidden inert>
-        <div id="edit-root" class="panel-inner"><p class="loading">載入中…</p></div>
-      </section>
     </main>
-
-    <!-- 儲存列：只在「編輯資料」頁顯示 -->
-    <div id="save-bar" class="save-bar" hidden inert>
-      <div class="save-bar__inner">
-        <span class="save-bar__status" id="save-status">改好後按右邊儲存</span>
-        <button type="submit" id="save-btn" class="btn-primary" form="edit-form"
-                style="flex:0 0 auto;width:auto;padding-inline:1.5rem">儲存並重算</button>
-      </div>
-    </div>
   </div>
 
   <dialog id="role-dialog" aria-labelledby="role-dialog-title">
@@ -129,6 +100,38 @@
     </form>
   </dialog>
 
+  <dialog id="cert-info-dialog" closedby="any" aria-labelledby="cert-info-title">
+    <h1 id="cert-info-title">說明</h1>
+    <p id="cert-info-text"></p>
+    <form method="dialog" class="field-dialog__actions">
+      <button value="close" class="btn-primary" autofocus>關閉</button>
+    </form>
+  </dialog>
+
+  <dialog id="cert-appeal-dialog" aria-labelledby="cert-appeal-title">
+    <h1 id="cert-appeal-title">你確定要申請嗎？</h1>
+    <form method="dialog" class="field-dialog__actions">
+      <button value="cancel" class="field-dialog__cancel" autofocus>取消</button>
+      <button value="ok" class="btn-primary">確定</button>
+    </form>
+  </dialog>
+
+  <dialog id="notice-dialog" aria-labelledby="notice-dialog-title">
+    <h1 id="notice-dialog-title">通知</h1>
+    <div id="notice-list" class="notice-list"></div>
+    <form method="dialog" class="field-dialog__actions">
+      <button value="close" class="btn-primary" autofocus>關閉</button>
+    </form>
+  </dialog>
+
+  <dialog id="contract-replace-dialog" aria-labelledby="contract-replace-title">
+    <h1 id="contract-replace-title">重新上傳會蓋掉原本的檔案，要繼續嗎？</h1>
+    <form method="dialog" class="field-dialog__actions">
+      <button value="cancel" class="field-dialog__cancel" autofocus>取消</button>
+      <button value="ok" class="btn-primary" id="contract-replace-ok">確認</button>
+    </form>
+  </dialog>
+
   <dialog id="field-dialog" closedby="none" aria-labelledby="field-dialog-title">
     <form id="field-dialog-form" novalidate>
       <h1 id="field-dialog-title">編輯資料</h1>
@@ -145,6 +148,6 @@
   <!-- 全域提示 toast -->
   <div id="toast" class="toast" role="status" hidden></div>
 
-  <script type="module" src="/static/js/app.js?v=story64"></script>
+  <script type="module" src="/static/js/app.js?v=story175"></script>
 </body>
 </html>

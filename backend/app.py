@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 import uuid
+from pathlib import Path
 
 from fastapi import Cookie, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -15,7 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import auth
+import cert_classify
+import cert_gemini
 import cert_ocr
+import contract_gemini
 import d1
 import healthcard as hc
 import recompute
@@ -214,9 +218,9 @@ async def api_profile(sess: dict = Depends(current_session)):
     platform = await repos.get_platform_cases(sess["caregiver_id"], str(row.get("姓名") or ""))
     tenure = repos.recognized_tenure(str(row.get("自訂接案日期") or ""), platform["text"])
     terminations = await repos.get_termination_records(sess["caregiver_id"])
-    satisfaction = await repos.get_satisfaction_display(str(row.get("姓名") or ""), eval_date)
+    satisfaction = await repos.get_satisfaction_display(sess["caregiver_id"])
     fields = {c: (row.get(c) or "") for c in repos.PROFILE_FIELDS}
-    certs = repos.list_cert_photos(sess["caregiver_id"])
+    certs = await repos.certs_for_board(sess["caregiver_id"], row)
     defs = apply_rule_amounts(load_defs(), await repos.get_rule_amount_rows())
     lexicon = load_certificate_lexicon()
     fill_status = hc.field_fill_status(row, rec, defs, lexicon)
@@ -241,12 +245,14 @@ async def api_profile(sess: dict = Depends(current_session)):
         "解約統計": terminations["summary"],
         "客戶滿意度": satisfaction["text"],
         "客戶滿意度分數": satisfaction["scores"],
+        "客戶滿意度紀錄": satisfaction.get("reviews") or [],
         "客戶滿意度說明": satisfaction["note"],
         "解約紀錄說明": terminations["note"],
     }
     return {
         "fields": fields,
         "readonly": readonly,
+        "eval_date": eval_date.isoformat(),
         "fill_status": fill_status,
         "cert_by_demand": cert_by_demand,
         "meta": {
@@ -255,6 +261,11 @@ async def api_profile(sess: dict = Depends(current_session)):
             "readonly_note": "滿意度、解約率、平台上接案由系統與平台顧問維護，無法在此編輯。證書請上傳照片，文字由系統讀取。",
         },
         "certs": certs,
+        "cert_board": await repos.cert_board_rows(),
+        "notices": repos.list_notices("caregiver", sess["caregiver_id"]),
+        "notice_unread": repos.unread_notice_count("caregiver", sess["caregiver_id"]),
+        "service_contract": repos.get_service_contract(sess["caregiver_id"]),
+        "gemini_ready": settings.gemini_ready,
     }
 
 
@@ -266,6 +277,11 @@ async def api_profile_update(request: Request, sess: dict = Depends(current_sess
         raise HTTPException(status_code=400, detail="fields_must_be_object")
     fields.pop("相關證照名稱", None)
     cid = sess["caregiver_id"]
+    if "服務起始年" in fields:
+        year = str(fields.get("服務起始年") or "").strip()
+        pending = repos.get_service_contract(cid) or {}
+        if pending.get("status") != "recognized" or str(pending.get("start_year") or "") != year:
+            raise HTTPException(status_code=400, detail="請先上傳服務合約，並由系統讀出開始服務年份")
     try:
         upd = await repos.update_caregiver_fields(cid, fields)
         recomputed = await recompute.recompute_caregiver(cid)
@@ -274,17 +290,16 @@ async def api_profile_update(request: Request, sess: dict = Depends(current_sess
     card = await _healthcard(cid, DEFAULT_DEMAND)
     quotes = await repos.get_quotes_for(cid)
     return {"ok": True, "updated": upd, "recomputed_at": recomputed.get("eval_date"), "healthcard": card,
-            "quote": quotes, "history": repos.get_value_history_all(cid)}
+            "quote": quotes, "role_amounts": await repos.get_role_card_amounts(cid),
+            "history": await repos.get_value_history_all(cid)}
 
 
 async def _quote_payload(caregiver_id: str) -> dict:
     quotes = await repos.get_quotes_for(caregiver_id)
-    # 上線後開始記：第一次看到目前金額時留下當天紀錄，不回推過去。
-    if quotes:
-        repos.record_quotes_history(caregiver_id, quotes)
     return {
         "quotes": quotes,
-        "history": repos.get_value_history_all(caregiver_id),
+        "role_amounts": await repos.get_role_card_amounts(caregiver_id),
+        "history": await repos.get_value_history_all(caregiver_id),
     }
 
 
@@ -297,7 +312,7 @@ async def api_quote(sess: dict = Depends(current_session)):
 async def api_value_history(demand: str = DEFAULT_DEMAND, sess: dict = Depends(current_session)):
     return {
         "demand": demand,
-        "history": repos.get_value_history_months(sess["caregiver_id"], demand),
+        "history": await repos.get_value_history_months(sess["caregiver_id"], demand),
     }
 
 
@@ -314,7 +329,7 @@ async def api_recompute(sess: dict = Depends(current_session)):
         "ok": True,
         "recomputed_at": res["eval_date"],
         "quotes": quotes,
-        "history": repos.get_value_history_all(sess["caregiver_id"]),
+        "history": await repos.get_value_history_all(sess["caregiver_id"]),
     }
 
 
@@ -421,25 +436,73 @@ _CERT_DIR = FRONTEND_DIR / "uploads" / "certs"
 _MAX_CERT = 8 * 1024 * 1024
 
 
-def _cert_payload(caregiver_id: str) -> dict:
-    return {"certs": repos.list_cert_photos(caregiver_id)}
+async def _cert_payload(caregiver_id: str) -> dict:
+    return {
+        "certs": await repos.certs_for_board(caregiver_id),
+        "cert_board": await repos.cert_board_rows(),
+        "notices": repos.list_notices("caregiver", caregiver_id),
+        "notice_unread": repos.unread_notice_count("caregiver", caregiver_id),
+    }
+
+
+def _cert_file_kind(data: bytes) -> tuple[str, str]:
+    if data.startswith(b"%PDF"):
+        return ".pdf", "application/pdf"
+    ext = next((e for magic, e in _PHOTO_TYPES.items() if data.startswith(magic)), "")
+    if ext == ".webp" and data[8:12] != b"WEBP":
+        ext = ""
+    mime = {
+        ".jpg": "image/jpeg",
+        ".png": "image/png",
+        ".gif": "image/gif",
+        ".webp": "image/webp",
+    }.get(ext, "")
+    return ext, mime
+
+
+def _empty_cert_fields() -> dict[str, str]:
+    return {
+        "受證人": "",
+        "發證單位": "",
+        "主名稱": "",
+        "級別": "",
+        "主名稱與級別": "",
+        "專業領域": "",
+        "發證日期": "",
+        "ocr_text": "",
+    }
+
+
+async def _read_cert_fields(dest: Path, data: bytes, mime: str, caregiver_name: str) -> dict[str, str]:
+    try:
+        return await cert_gemini.extract_cert_fields(data, mime, caregiver_name)
+    except contract_gemini.GeminiPending:
+        pass
+    except contract_gemini.GeminiError:
+        if mime == "application/pdf":
+            return _empty_cert_fields()
+    if mime == "application/pdf":
+        return _empty_cert_fields()
+    try:
+        ocr_text = cert_ocr.ocr_image(dest)
+        return cert_ocr.extract_cert_fields(ocr_text, caregiver_name)
+    except Exception:
+        return _empty_cert_fields()
 
 
 @app.get("/api/certs")
 async def api_certs(sess: dict = Depends(current_session)):
-    return _cert_payload(sess["caregiver_id"])
+    return await _cert_payload(sess["caregiver_id"])
 
 
 @app.post("/api/certs")
 async def api_cert_upload(file: UploadFile = File(...), sess: dict = Depends(current_session)):
     data = await file.read()
     if not data or len(data) > _MAX_CERT:
-        raise HTTPException(status_code=413, detail="證書照片需小於 8MB")
-    ext = next((e for magic, e in _PHOTO_TYPES.items() if data.startswith(magic)), "")
-    if ext == ".webp" and data[8:12] != b"WEBP":
-        ext = ""
+        raise HTTPException(status_code=413, detail="證書檔需小於 8MB")
+    ext, mime = _cert_file_kind(data)
     if not ext:
-        raise HTTPException(status_code=400, detail="請上傳 JPG、PNG、GIF 或 WebP 證書照片")
+        raise HTTPException(status_code=400, detail="請上傳圖片或 PDF")
     cid = sess["caregiver_id"]
     row = await repos.get_caregiver_row(cid)
     if row is None:
@@ -450,12 +513,16 @@ async def api_cert_upload(file: UploadFile = File(...), sess: dict = Depends(cur
     dest = _CERT_DIR / filename
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
-    try:
-        ocr_text = cert_ocr.ocr_image(dest)
-        fields = cert_ocr.extract_cert_fields(ocr_text, str(row.get("姓名") or ""))
-    except Exception:
-        dest.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail="證書文字讀取失敗，請再拍清楚一點後重傳")
+    fields = await _read_cert_fields(dest, data, mime, str(row.get("姓名") or ""))
+    fields["original_name"] = str(file.filename or "").strip()
+    fields["mime"] = mime
+    fields["類別"] = cert_classify.classify_cert(
+        fields.get("主名稱") or "",
+        fields.get("級別") or "",
+        fields.get("專業領域") or "",
+        fields.get("ocr_text") or "",
+        fields.get("發證單位") or "",
+    )
     repos.save_cert_photo(cid, photo_id, filename, fields)
     try:
         await repos.sync_cert_text(cid)
@@ -463,14 +530,16 @@ async def api_cert_upload(file: UploadFile = File(...), sess: dict = Depends(cur
     except d1.D1Error as e:
         raise HTTPException(status_code=503, detail=_d1_error_message(e))
     quotes = await repos.get_quotes_for(cid)
+    payload = await _cert_payload(cid)
     return {
         "ok": True,
-        "cert": next((item for item in repos.list_cert_photos(cid) if item["id"] == photo_id), None),
-        "certs": repos.list_cert_photos(cid),
+        "cert": next((item for item in payload["certs"] if item["id"] == photo_id), None),
+        **payload,
         "complete": cert_ocr.fields_complete(fields),
         "recomputed_at": recomputed.get("eval_date"),
         "quote": quotes,
-        "history": repos.get_value_history_all(cid),
+        "role_amounts": await repos.get_role_card_amounts(cid),
+        "history": await repos.get_value_history_all(cid),
         "healthcard": await _healthcard(cid, DEFAULT_DEMAND),
     }
 
@@ -491,14 +560,174 @@ async def api_cert_delete(photo_id: str, sess: dict = Depends(current_session)):
     except d1.D1Error as e:
         raise HTTPException(status_code=503, detail=_d1_error_message(e))
     quotes = await repos.get_quotes_for(cid)
+    payload = await _cert_payload(cid)
     return {
         "ok": True,
-        "certs": repos.list_cert_photos(cid),
+        **payload,
         "recomputed_at": recomputed.get("eval_date"),
         "quote": quotes,
-        "history": repos.get_value_history_all(cid),
+        "role_amounts": await repos.get_role_card_amounts(cid),
+        "history": await repos.get_value_history_all(cid),
         "healthcard": await _healthcard(cid, DEFAULT_DEMAND),
     }
+
+
+class AppealMove(BaseModel):
+    category: str = ""
+
+
+@app.post("/api/certs/{photo_id}/appeal")
+async def api_cert_appeal(photo_id: str, sess: dict = Depends(current_session)):
+    cid = sess["caregiver_id"]
+    result = repos.create_cert_appeal(cid, photo_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="找不到這張證書")
+    return {"ok": True, "appeal": result, **(await _cert_payload(cid))}
+
+
+@app.get("/api/notices")
+async def api_notices(sess: dict = Depends(current_session)):
+    cid = sess["caregiver_id"]
+    return {
+        "notices": repos.list_notices("caregiver", cid),
+        "notice_unread": repos.unread_notice_count("caregiver", cid),
+    }
+
+
+@app.post("/api/notices/read")
+async def api_notices_read(sess: dict = Depends(current_session)):
+    cid = sess["caregiver_id"]
+    repos.mark_notices_read("caregiver", cid)
+    return {
+        "ok": True,
+        "notices": repos.list_notices("caregiver", cid),
+        "notice_unread": 0,
+    }
+
+
+@app.get("/api/manage/appeals")
+async def api_manage_appeals(sess: dict = Depends(current_session)):
+    items = []
+    for row in repos.list_pending_appeals():
+        name = ""
+        try:
+            person = await repos.get_caregiver_row(str(row.get("caregiver_id") or ""))
+            name = str((person or {}).get("姓名") or "")
+        except d1.D1Error:
+            name = ""
+        items.append({**row, "name": name})
+    return {
+        "appeals": items,
+        "cert_board": await repos.cert_board_rows(),
+        "notices": repos.list_notices("manager"),
+        "notice_unread": repos.unread_notice_count("manager"),
+    }
+
+
+@app.post("/api/manage/appeals/{appeal_id}")
+async def api_manage_move(appeal_id: str, body: AppealMove, sess: dict = Depends(current_session)):
+    result = repos.resolve_cert_appeal(appeal_id, str(body.category or "").strip())
+    if not result:
+        raise HTTPException(status_code=400, detail="請選正確的類別後再改")
+    cid = str((result.get("cert") or {}).get("id") and "")
+    return {"ok": True, **result, "appeals": repos.list_pending_appeals()}
+
+
+_CONTRACT_DIR = FRONTEND_DIR / "uploads" / "contracts"
+_MAX_CONTRACT = 8 * 1024 * 1024
+_CONTRACT_TYPES = {
+    **_PHOTO_TYPES,
+    b"%PDF": ".pdf",
+}
+_CONTRACT_MIME = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".pdf": "application/pdf",
+}
+
+
+def _contract_ext(data: bytes) -> str:
+    ext = next((e for magic, e in _CONTRACT_TYPES.items() if data.startswith(magic)), "")
+    if ext == ".webp" and data[8:12] != b"WEBP":
+        return ""
+    return ext
+
+
+@app.get("/api/service-contract")
+async def api_service_contract(sess: dict = Depends(current_session)):
+    return {
+        "ok": True,
+        "contract": repos.get_service_contract(sess["caregiver_id"]),
+        "gemini_ready": settings.gemini_ready,
+    }
+
+
+@app.post("/api/service-contract")
+async def api_service_contract_upload(file: UploadFile = File(...), sess: dict = Depends(current_session)):
+    data = await file.read()
+    if not data or len(data) > _MAX_CONTRACT:
+        raise HTTPException(status_code=413, detail="合約檔需小於 8MB")
+    ext = _contract_ext(data)
+    if not ext:
+        raise HTTPException(status_code=400, detail="請上傳圖片或 PDF 合約")
+    cid = sess["caregiver_id"]
+    row = await repos.get_caregiver_row(cid)
+    if row is None:
+        raise HTTPException(status_code=404, detail="caregiver_not_found")
+    filename = f"{_photo_stem(cid)}{ext}"
+    dest = _CONTRACT_DIR / filename
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    for old in dest.parent.glob(f"{_photo_stem(cid)}.*"):
+        if old.resolve() != dest.resolve():
+            old.unlink(missing_ok=True)
+    dest.write_bytes(data)
+    original_name = Path(str(file.filename or "")).name.strip()
+    mime = _CONTRACT_MIME[ext]
+    recognized = {"start_year": "", "start_date": "", "raw": ""}
+    status = "pending_key"
+    detail = ""
+    try:
+        recognized = await contract_gemini.extract_start_year(data, mime)
+        status = "recognized"
+    except contract_gemini.GeminiPending as exc:
+        detail = str(exc)
+        status = "pending_key"
+    except contract_gemini.GeminiError as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=str(exc))
+    repos.save_service_contract(cid, {
+        "filename": filename,
+        "mime": mime,
+        "start_year": recognized.get("start_year") or "",
+        "start_date": recognized.get("start_date") or "",
+        "status": status,
+        "gemini_raw": recognized.get("raw") or "",
+        "original_name": original_name,
+    })
+    payload = {
+        "ok": True,
+        "contract": repos.get_service_contract(cid),
+        "gemini_ready": settings.gemini_ready,
+        "start_year": recognized.get("start_year") or "",
+        "start_date": recognized.get("start_date") or "",
+        "status": status,
+    }
+    if detail:
+        payload["detail"] = detail
+    return payload
+
+
+@app.delete("/api/service-contract")
+async def api_service_contract_delete(sess: dict = Depends(current_session)):
+    cid = sess["caregiver_id"]
+    stem = _photo_stem(cid)
+    if _CONTRACT_DIR.is_dir():
+        for old in _CONTRACT_DIR.glob(f"{stem}.*"):
+            old.unlink(missing_ok=True)
+    repos.delete_service_contract(cid)
+    return {"ok": True, "contract": None}
 
 
 # ---------- 靜態前端 ----------
@@ -506,9 +735,27 @@ async def api_cert_delete(photo_id: str, sess: dict = Depends(current_session)):
 app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
 
+@app.get("/favicon.png")
+@app.get("/favicon.ico")
+async def favicon():
+    icon = FRONTEND_DIR / "favicon.png"
+    if icon.exists():
+        return FileResponse(str(icon), media_type="image/png")
+    return JSONResponse({"error": "favicon_missing"}, status_code=404)
+
+
 @app.get("/health")
 async def health():
     return {"ok": True, "d1_ready": settings.d1_ready, "auth_mode": settings.line_auth_mode}
+
+
+@app.get("/manage")
+@app.get("/manage.html")
+async def manage_page():
+    page = FRONTEND_DIR / "manage.html"
+    if page.exists():
+        return FileResponse(str(page))
+    return JSONResponse({"error": "manage_missing"}, status_code=404)
 
 
 _APP_PATHS = {"app", "app.html", "dashboard", "dashboard.html"}

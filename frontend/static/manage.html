@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>證書審核</title>
+  <link rel="stylesheet" href="/static/styles/colors.css">
+  <link rel="stylesheet" href="/static/styles/app.css?v=story111">
+</head>
+<body class="manage-page">
+  <header class="appbar">
+    <p class="manage-title">證書審核</p>
+    <a class="appbar__logout" href="/app">回個人資料</a>
+  </header>
+  <main class="page">
+    <section class="cert-board-shell">
+      <div class="card cert-board-card">
+        <h1>待改類別</h1>
+        <div id="manage-root"><p class="loading">載入中…</p></div>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="/static/js/manage.js?v=story111"></script>
+</body>
+</html>

@@ -22,6 +22,9 @@ backend/local.sqlite-*
 # 本機上傳的大頭照
 frontend/static/uploads/
 
+# Cloudflare Tunnel 本機設定（憑證不進版本庫）
+.cloudflared/
+
 # OS
 Thumbs.db
 .DS_Store

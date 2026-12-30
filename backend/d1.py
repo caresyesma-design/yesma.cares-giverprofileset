@@ -62,6 +62,36 @@ CREATE TABLE IF NOT EXISTS "cert_photos" (
     field TEXT NOT NULL DEFAULT '',
     issued_on TEXT NOT NULL DEFAULT '',
     ocr_text TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    original_name TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+)
+"""
+
+_LOCAL_CERT_APPEALS_DDL = """
+CREATE TABLE IF NOT EXISTS "cert_appeals" (
+    id TEXT PRIMARY KEY,
+    caregiver_id TEXT NOT NULL,
+    cert_id TEXT NOT NULL,
+    from_category TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    resolved_category TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    resolved_at TEXT NOT NULL DEFAULT ''
+)
+"""
+
+_LOCAL_NOTICES_DDL = """
+CREATE TABLE IF NOT EXISTS "notices" (
+    id TEXT PRIMARY KEY,
+    audience TEXT NOT NULL,
+    caregiver_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT '',
+    ref_id TEXT NOT NULL DEFAULT '',
+    is_read INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 )
 """
@@ -70,6 +100,20 @@ _LOCAL_CERT_LEGACY_DDL = """
 CREATE TABLE IF NOT EXISTS "cert_legacy" (
     caregiver_id TEXT PRIMARY KEY,
     original_text TEXT NOT NULL DEFAULT ''
+)
+"""
+
+_LOCAL_SERVICE_CONTRACT_DDL = """
+CREATE TABLE IF NOT EXISTS "service_contracts" (
+    caregiver_id TEXT PRIMARY KEY,
+    filename TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    start_year TEXT NOT NULL DEFAULT '',
+    start_date TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    gemini_raw TEXT NOT NULL DEFAULT '',
+    original_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
 )
 """
 
@@ -82,6 +126,16 @@ def ensure_local_db() -> str:
         conn.execute(_LOCAL_VALUE_HISTORY_DDL)
         conn.execute(_LOCAL_CERT_PHOTOS_DDL)
         conn.execute(_LOCAL_CERT_LEGACY_DDL)
+        conn.execute(_LOCAL_SERVICE_CONTRACT_DDL)
+        conn.execute(_LOCAL_CERT_APPEALS_DDL)
+        conn.execute(_LOCAL_NOTICES_DDL)
+        cols = [row[1] for row in conn.execute("PRAGMA table_info(service_contracts)")]
+        if "original_name" not in cols:
+            conn.execute("ALTER TABLE service_contracts ADD COLUMN original_name TEXT NOT NULL DEFAULT ''")
+        cert_cols = [row[1] for row in conn.execute("PRAGMA table_info(cert_photos)")]
+        for col in ("category", "original_name", "mime"):
+            if col not in cert_cols:
+                conn.execute(f"ALTER TABLE cert_photos ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
         conn.commit()
     finally:
         conn.close()
@@ -130,6 +184,17 @@ async def _query(database_id: str, sql: str, params: Sequence[Any] | None = None
         return []
     return result[0].get("results") or []
 
+
+# 月嫂資料欄位順序：證照緊接在相關證照名稱後面、可4小時前面。
+MONTHSAO_COLUMNS = (
+    "caregiver_id", "註冊日期", "姓名", "自訂接案日期", "客服接案日期",
+    "月嫂級別", "月嫂調等日期", "盟學院會員", "會員期限", "手機", "生日",
+    "連絡電話", "LINEID", "Email", "居住地址", "級別", "會員期限1",
+    "服務起始年", "是否有保母證", "是否有良民證", "受訓單位名稱",
+    "相關證照名稱", "證照", "可4小時", "可9小時", "可24小時", "備註",
+    "_key", "create_datetime", "update_datetime",
+    "托育保母級別", "育嬰師級別", "幼兒管家級別", "aid",
+)
 
 # ---------- cares 資料庫 ----------
 

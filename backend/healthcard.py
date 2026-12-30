@@ -15,13 +15,13 @@ from cares_quote import lacking_cert_categories, parse_case_intervals
 
 ROLE_TITLE = {"月嫂": "月子照護師", "托育保母": "托育保母", "育嬰師": "育嬰師", "幼兒管家": "幼兒管家"}
 
-# 田字章順序：左上月嫂、右上保母、左下育嬰師、右下幼兒管家。
-# 有等級＝亮燈；空白或「無」維持灰線未亮。
+# 角色小卡順序：月嫂、育嬰師、幼兒管家、托育保母。
+# 有具體等級或「有」才顯示；空白或「無」不顯示。
 ROLE_LEVEL_FIELDS = (
     ("月嫂", ("月嫂級別", "級別")),
-    ("保母", ("保母級別", "托育居家級別")),
     ("育嬰師", ("育嬰師級別",)),
     ("幼兒管家", ("幼兒管家級別",)),
+    ("托育保母", ("托育保母級別",)),
 )
 _NO_LEVEL = {"", "無", "無級", "-", "—", "none", "null"}
 _MEMBER_NO = {"", "無", "否", "不是", "0", "n", "no", "false", "null"}
@@ -63,14 +63,17 @@ def _role_level(row: dict, fields: tuple[str, ...]) -> str:
 
 
 def collect_roles(row: dict) -> list[dict]:
-    """固定回傳四個角色章；有等級才算亮燈。"""
+    """固定回傳四個角色；有具體等級顯示等級，「有」顯示待審核，無或空白不亮燈。"""
     seals: list[dict] = []
     for role, fields in ROLE_LEVEL_FIELDS:
         raw = _role_level(row, fields)
-        level = "" if raw == "有" else raw
+        pending = raw == "有"
+        level = "待審核" if pending else raw
         seals.append({
             "role": role,
+            "raw": raw,
             "level": level,
+            "pending": pending,
             "lit": bool(raw),
             "label": f"{role} {level}".strip(),
         })
