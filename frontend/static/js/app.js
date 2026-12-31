@@ -427,7 +427,6 @@ function startYearTierNode() {
       ];
   return el("div", { class: "oncases-tier" }, [
     ...bonus.map((text) => tierLineNode(text)),
-    certThresholdLine(),
     ...deduct.map((text) => tierLineNode(text, true)),
   ]);
 }
@@ -1123,7 +1122,7 @@ function oncasesTierNode() {
     tierLineNode(`達到245天+${scopeTierAmount(150, 150)}元`),
     tierLineNode(`達到274天+${scopeTierAmount(200, 200)}元`),
     tierLineNode(overseas ? `未滿3件${scopeTierAmount(-200, -200)}元` : `未滿2件${scopeTierAmount(-200, -200)}元`, true),
-    oncasesNoteLine(overseas ? "(年資超過2年且做滿3件才扣)" : "(年資超過1年且做滿2件才扣)"),
+    oncasesNoteLine(overseas ? "(年資超過2年且做滿3件才扣)" : "(年資超過1年且未滿2件才扣)"),
   ]);
 }
 function caseAnchorDate(key) {
@@ -1231,7 +1230,6 @@ function satisfactionReviews() {
 function terminationTierNode() {
   return el("div", { class: "oncases-tier" }, [
     tierLineNode(`近2年0%+${scopeTierAmount(50, 150)}元`),
-    certThresholdLine(),
     tierLineNode(`近2年超過10%${scopeTierAmount(-100, -200)}元`, true),
   ]);
 }
@@ -1239,9 +1237,8 @@ function satisfactionTierNode() {
   const overseas = state.scope === "海外";
   return el("div", { class: "oncases-tier" }, [
     tierLineNode(`達到4.5分+${scopeTierAmount(50, 150)}元`),
-    certThresholdLine(),
     tierLineNode(`未滿4分${scopeTierAmount(-100, -200)}元`, true),
-    oncasesNoteLine(overseas ? "(年資超過2年且做滿3件才扣)" : "(年資超過1年且做滿2件才扣)"),
+    oncasesNoteLine(overseas ? "(年資超過2年且做滿3件才扣)" : "(年資超過1年且未滿2件才扣)"),
   ]);
 }
 function satisfactionAverageNode() {
@@ -1952,7 +1949,13 @@ async function saveFieldDialog(e) {
   const save = $("#field-dialog-save");
   if (save) { save.disabled = true; save.textContent = "儲存中…"; }
   try {
-    const r = await api("/api/profile", { method: "PUT", body: JSON.stringify({ fields: { [fieldDialogState.field]: dialogValue() } }) });
+    const yearField = fieldDialogState.field === "服務起始年";
+    const datesField = fieldDialogState.field === "自訂接案日期";
+    const r = yearField
+      ? await api("/api/profile/start-year", { method: "POST", body: JSON.stringify({ year: dialogValue() }) })
+      : datesField
+        ? await api("/api/profile/custom-dates", { method: "POST", body: JSON.stringify({ dates: dialogValue() }) })
+        : await api("/api/profile", { method: "PUT", body: JSON.stringify({ fields: { [fieldDialogState.field]: dialogValue() } }) });
     state.card = r.healthcard || state.card;
     state.quotes = r.quote || state.quotes;
     applyRoleAmounts(r);
@@ -2250,11 +2253,14 @@ async function saveRoleDialog(event) {
   });
   if (save) { save.disabled = true; save.textContent = "儲存中…"; }
   try {
-    const result = await api("/api/card-identity", { method: "PUT", body: JSON.stringify({ roles }) });
+    const result = await api("/api/profile/role-levels", { method: "POST", body: JSON.stringify({ roles }) });
     state.card = result.healthcard || state.card;
-    renderCard(); renderValue();
+    state.quotes = result.quote || state.quotes;
+    applyRoleAmounts(result);
+    if (result.history) state.history = result.history;
+    renderCard(); renderValue(); renderEdit();
     $("#role-dialog")?.close();
-    toast("角色已更新", "ok");
+    toast("已儲存，已依最新資料重新計算", "ok");
   } catch (e) {
     if (err) { err.hidden = false; err.textContent = e.detail || "儲存失敗，請稍後再試。"; }
   } finally {

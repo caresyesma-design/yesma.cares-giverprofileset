@@ -4,5 +4,6 @@ httpx==0.28.1
 itsdangerous==2.2.0
 python-dotenv==1.0.1
 python-multipart==0.0.37
+playwright==1.66.1
 pillow==13.0.0
 rapidocr-onnxruntime==1.4.4

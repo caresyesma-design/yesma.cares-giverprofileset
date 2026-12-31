@@ -5,8 +5,10 @@
 """
 from __future__ import annotations
 
+import asyncio
 import datetime as _dt
 import re
+import sys
 import uuid
 from pathlib import Path
 
@@ -25,9 +27,15 @@ import healthcard as hc
 import recompute
 import repos
 from cares_quote import apply_rule_amounts, load_certificate_lexicon, load_defs
-from config import FRONTEND_DIR, settings
+from config import FRONTEND_DIR, ROOT_DIR, settings
 
 app = FastAPI(title="月嫂個人資料維護站")
+_SCRIPTS_DIR = ROOT_DIR / "scripts"
+_START_YEAR_SYNC = _SCRIPTS_DIR / "sync_start_year.py"
+_CUSTOM_DATES_SYNC = _SCRIPTS_DIR / "sync_custom_dates.py"
+_DATE_RANGE_RE = re.compile(
+    r"(\d{4})/(\d{1,2})/(\d{1,2})\s*[~至]\s*(\d{4})/(\d{1,2})/(\d{1,2})"
+)
 
 DEFAULT_DEMAND = "月嫂"
 DEFAULT_SCOPE = "國內"
@@ -292,6 +300,177 @@ async def api_profile_update(request: Request, sess: dict = Depends(current_sess
     return {"ok": True, "updated": upd, "recomputed_at": recomputed.get("eval_date"), "healthcard": card,
             "quote": quotes, "role_amounts": await repos.get_role_card_amounts(cid),
             "history": await repos.get_value_history_all(cid)}
+
+
+def _pad_ymd(year: str, month: str, day: str) -> str:
+    return f"{int(year):04d}/{int(month):02d}/{int(day):02d}"
+
+
+def parse_custom_dates(raw: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for match in _DATE_RANGE_RE.finditer(str(raw or "")):
+        start = _pad_ymd(match.group(1), match.group(2), match.group(3))
+        end = _pad_ymd(match.group(4), match.group(5), match.group(6))
+        item = (start, end)
+        if end >= start and item not in seen:
+            seen.add(item)
+            found.append(item)
+    return found
+
+
+def serialize_custom_dates(ranges: list[tuple[str, str]]) -> str:
+    return "\n".join(f"({i:02d}) {start}~{end}" for i, (start, end) in enumerate(ranges, 1))
+
+
+def merge_custom_dates(existing_raw: str, incoming_raw: str) -> tuple[str, list[tuple[str, str]]]:
+    existing = parse_custom_dates(existing_raw)
+    incoming = parse_custom_dates(incoming_raw)
+    merged = list(existing)
+    seen = set(existing)
+    added: list[tuple[str, str]] = []
+    for item in incoming:
+        if item not in seen:
+            seen.add(item)
+            merged.append(item)
+            added.append(item)
+    return serialize_custom_dates(merged), added
+
+
+async def _run_sync_script(script: Path, caregiver_name: str, missing_detail: str, timeout: int = 90) -> dict:
+    """D1 儲存成功後，呼叫對應爬蟲更新目標網站。"""
+    if not script.is_file():
+        raise HTTPException(status_code=500, detail=missing_detail)
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(script),
+        "--name",
+        caregiver_name,
+        cwd=str(_SCRIPTS_DIR),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.communicate()
+        raise HTTPException(status_code=504, detail="資料已儲存，但更新網站逾時，請稍後再試。")
+    out = (stdout or b"").decode("utf-8", errors="replace")
+    err = (stderr or b"").decode("utf-8", errors="replace")
+    if proc.returncode != 0:
+        raise HTTPException(status_code=502, detail="資料已儲存，但還沒更新到網站，請稍後再試。")
+    return {"ok": True, "output": out[-800:], "error": err[-400:]}
+
+
+async def _run_start_year_sync(caregiver_name: str) -> dict:
+    return await _run_sync_script(_START_YEAR_SYNC, caregiver_name, "找不到開始服務年份更新程式")
+
+
+async def _run_custom_dates_sync(caregiver_name: str) -> dict:
+    return await _run_sync_script(
+        _CUSTOM_DATES_SYNC, caregiver_name, "找不到接案日期更新程式", timeout=120
+    )
+
+
+@app.post("/api/profile/start-year")
+async def api_profile_start_year(request: Request, sess: dict = Depends(current_session)):
+    """先把開始服務年份存進 D1，成功後再同步到 go.yesma.com.tw。"""
+    body = await request.json()
+    year = str((body or {}).get("year") or "").strip()
+    if not year:
+        raise HTTPException(status_code=400, detail="請先上傳服務合約，並由系統讀出開始服務年份")
+    cid = sess["caregiver_id"]
+    pending = repos.get_service_contract(cid) or {}
+    if pending.get("status") != "recognized" or str(pending.get("start_year") or "") != year:
+        raise HTTPException(status_code=400, detail="請先上傳服務合約，並由系統讀出開始服務年份")
+    try:
+        upd = await repos.update_caregiver_fields(cid, {"服務起始年": year})
+        recomputed = await recompute.recompute_caregiver(cid)
+    except d1.D1Error as e:
+        raise HTTPException(status_code=503, detail=_d1_error_message(e))
+    row = await repos.get_caregiver_row(cid)
+    name = str((row or {}).get("姓名") or sess.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="資料已儲存，但找不到姓名，無法更新網站。")
+    sync = await _run_start_year_sync(name)
+    card = await _healthcard(cid, DEFAULT_DEMAND)
+    quotes = await repos.get_quotes_for(cid)
+    return {
+        "ok": True,
+        "updated": upd,
+        "recomputed_at": recomputed.get("eval_date"),
+        "healthcard": card,
+        "quote": quotes,
+        "role_amounts": await repos.get_role_card_amounts(cid),
+        "history": await repos.get_value_history_all(cid),
+        "site_sync": {"ok": True, "year": year, "name": name, "log": sync.get("output") or ""},
+    }
+
+
+@app.post("/api/profile/custom-dates")
+async def api_profile_custom_dates(request: Request, sess: dict = Depends(current_session)):
+    """先把自訂接案日期存進 D1（只新增沒有的），成功後再同步到 go.yesma.com.tw。"""
+    body = await request.json()
+    incoming = str((body or {}).get("dates") or "").strip()
+    cid = sess["caregiver_id"]
+    row = await repos.get_caregiver_row(cid)
+    if row is None:
+        raise HTTPException(status_code=404, detail="caregiver_not_found")
+    merged, added = merge_custom_dates(str(row.get("自訂接案日期") or ""), incoming)
+    try:
+        upd = await repos.update_caregiver_fields(cid, {"自訂接案日期": merged})
+        recomputed = await recompute.recompute_caregiver(cid)
+    except d1.D1Error as e:
+        raise HTTPException(status_code=503, detail=_d1_error_message(e))
+    name = str(row.get("姓名") or sess.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="資料已儲存，但找不到姓名，無法更新網站。")
+    sync = await _run_custom_dates_sync(name)
+    card = await _healthcard(cid, DEFAULT_DEMAND)
+    quotes = await repos.get_quotes_for(cid)
+    return {
+        "ok": True,
+        "updated": upd,
+        "added": [f"{start}~{end}" for start, end in added],
+        "dates": merged,
+        "recomputed_at": recomputed.get("eval_date"),
+        "healthcard": card,
+        "quote": quotes,
+        "role_amounts": await repos.get_role_card_amounts(cid),
+        "history": await repos.get_value_history_all(cid),
+        "site_sync": {"ok": True, "name": name, "log": sync.get("output") or ""},
+    }
+
+
+@app.post("/api/profile/role-levels")
+async def api_profile_role_levels(request: Request, sess: dict = Depends(current_session)):
+    """把四個角色級別存進 D1。網站級別欄位唯讀，不同步到 go.yesma.com.tw。"""
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="資料格式不正確")
+    roles = body.get("roles")
+    if not isinstance(roles, dict):
+        raise HTTPException(status_code=400, detail="角色資料格式不正確")
+    cid = sess["caregiver_id"]
+    try:
+        upd = await repos.update_card_identity(cid, roles, False)
+        recomputed = await recompute.recompute_caregiver(cid)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="角色等級不正確")
+    except d1.D1Error as e:
+        raise HTTPException(status_code=503, detail=_d1_error_message(e))
+    card = await _healthcard(cid, DEFAULT_DEMAND)
+    quotes = await repos.get_quotes_for(cid)
+    return {
+        "ok": True,
+        "updated": upd.get("updated") or [],
+        "recomputed_at": recomputed.get("eval_date"),
+        "healthcard": card,
+        "quote": quotes,
+        "role_amounts": await repos.get_role_card_amounts(cid),
+        "history": await repos.get_value_history_all(cid),
+    }
 
 
 async def _quote_payload(caregiver_id: str) -> dict:

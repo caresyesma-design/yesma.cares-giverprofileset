@@ -474,19 +474,20 @@ async def get_role_card_amounts(caregiver_id: str) -> list[dict]:
 
 
 async def save_quote(caregiver_id: str, demand: str, scope: str, result: dict, name: str = "") -> None:
+    now = _dt.datetime.now().isoformat(timespec="seconds")
     await d1.cares_execute(
         "INSERT INTO quote_caregiver_personal"
-        "(caregiver_id, demand, scope, caregiver_name, net, missing_json, detail_json, computed_at) "
+        "(caregiver_id, demand, scope, caregiver_name, missing_json, detail_json, create_datetime, update_datetime) "
         "VALUES (?,?,?,?,?,?,?,?) "
         "ON CONFLICT(caregiver_id, demand, scope) DO UPDATE SET "
-        "caregiver_name=excluded.caregiver_name, net=excluded.net, "
+        "caregiver_name=excluded.caregiver_name, "
         "missing_json=excluded.missing_json, detail_json=excluded.detail_json, "
-        "computed_at=excluded.computed_at",
+        "update_datetime=excluded.update_datetime",
         [
-            caregiver_id, demand, scope, name, int(result["net"]),
+            caregiver_id, demand, scope, name,
             json.dumps(result["missing"], ensure_ascii=False),
             json.dumps(result["entries"], ensure_ascii=False),
-            _dt.datetime.now().isoformat(timespec="seconds"),
+            now, now,
         ],
     )
 

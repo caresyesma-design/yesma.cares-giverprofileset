@@ -1,0 +1,126 @@
+{
+  "site": "https://go.yesma.com.tw/",
+  "logout_url": "https://go.yesma.com.tw/?.out=1",
+  "password": "y1212",
+  "logged_in_text": "登出",
+  "login_error_text": "帳號或密碼錯誤",
+  "login": {
+    "account": {
+      "tag": "input",
+      "type": "text",
+      "id": "aT",
+      "name": "aT",
+      "selector": "#aT"
+    },
+    "password": {
+      "tag": "input",
+      "type": "password",
+      "id": "pT",
+      "name": "pT",
+      "selector": "#pT"
+    },
+    "submit": {
+      "tag": "input",
+      "type": "submit",
+      "id": "login",
+      "name": "login",
+      "selector": "#login"
+    }
+  },
+  "profile": {
+    "url": "https://go.yesma.com.tw/mu3/mu3U04/?.p=1",
+    "name": {
+      "tag": "input",
+      "type": "text",
+      "id": "m3b02n",
+      "name": "m3b02n",
+      "selector": "#m3b02n"
+    },
+    "start_year": {
+      "tag": "select",
+      "id": "m3b10i",
+      "name": "m3b10i",
+      "selector": "#m3b10i"
+    },
+    "save": {
+      "tag": "button",
+      "onclick": "save1(this);return false;",
+      "selector": "button[onclick*=\"save1\"]"
+    },
+    "levels": {
+      "月嫂級別": {
+        "tag": "input",
+        "type": "text",
+        "id": "m3_class_1",
+        "name": "m3_class_1",
+        "selector": "#m3_class_1",
+        "site_label": "月嫂級別"
+      },
+      "育嬰師級別": {
+        "tag": "input",
+        "type": "text",
+        "id": "m3_class_2",
+        "name": "m3_class_2",
+        "selector": "#m3_class_2",
+        "site_label": "育嬰師級別"
+      },
+      "幼兒管家級別": {
+        "tag": "input",
+        "type": "text",
+        "id": "m3_class_3",
+        "name": "m3_class_3",
+        "selector": "#m3_class_3",
+        "site_label": "幼兒管家級別"
+      },
+      "托育保母級別": {
+        "tag": "input",
+        "type": "text",
+        "id": "m3_class_4",
+        "name": "m3_class_4",
+        "selector": "#m3_class_4",
+        "site_label": "托育居家級別"
+      }
+    }
+  },
+  "dates": {
+    "url": "https://go.yesma.com.tw/mu3/mu3U04/?.p=4",
+    "list": {
+      "tag": "div",
+      "id": "dateList",
+      "selector": "#dateList"
+    },
+    "row": {
+      "tag": "tr",
+      "selector": "#dateList table tr"
+    },
+    "add": {
+      "tag": "input",
+      "type": "button",
+      "name": "ctl11",
+      "class": "SETADD",
+      "selector": "input.SETADD"
+    },
+    "start": {
+      "tag": "input",
+      "type": "text",
+      "id": "m3d02c",
+      "selector": "#m3d02c"
+    },
+    "end": {
+      "tag": "input",
+      "type": "text",
+      "id": "m3d03c",
+      "selector": "#m3d03c"
+    },
+    "confirm": {
+      "tag": "button",
+      "class": "remodal-confirm",
+      "selector": "button.remodal-confirm"
+    },
+    "cancel": {
+      "tag": "button",
+      "class": "remodal-cancel",
+      "selector": "button.remodal-cancel"
+    }
+  }
+}
