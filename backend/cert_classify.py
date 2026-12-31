@@ -129,6 +129,22 @@ FIXED_SHORT_NAMES = tuple(
     if row.get("id") != "unsorted" and row.get("short")
 )
 
+_RULE_WORDS = {category_id: words for category_id, words in _RULES}
+
+
+def category_guide_text() -> str:
+    """給判讀模型用的類別名與描述。"""
+    lines = []
+    for row in BOARD_ROWS:
+        short = str(row.get("short") or "")
+        name = str(row.get("name") or "")
+        level = str(row.get("level") or "")
+        words = _RULE_WORDS.get(str(row.get("id") or ""), ())
+        desc = name if name == short else f"{name}"
+        hint = "、".join(words) if words else "對不上其他類時才用"
+        lines.append(f"- {short}：{desc}。層級：{level}。相關內容：{hint}")
+    return "\n".join(lines)
+
 
 def category_short_name(category_id: str) -> str:
     meta = category_meta(category_id)

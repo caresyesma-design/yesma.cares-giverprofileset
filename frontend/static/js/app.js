@@ -84,7 +84,7 @@ function createHealthHeader() {
     "金牌級": "hc-seal--gold",
     "專業級": "hc-seal--pro",
     "認證級": "hc-seal--cert",
-    "待審核": "hc-seal--pending",
+    "待認證": "hc-seal--pending",
   }[level] || "");
   const sealGrid = seals.length
     ? el("div", { class: "hc-seals", "aria-label": "服務角色" }, seals.map((s) =>
@@ -100,8 +100,8 @@ function createHealthHeader() {
     ))
     : null;
   const memberBadge = el("span", {
-    class: "hc-badge " + (h.member_ok ? "hc-badge--member" : "hc-badge--guest"),
-    text: h.member_ok ? "CARES會員" : "CARES非會員",
+    class: "hc-badge " + (h.member_listed ? "hc-badge--member" : "hc-badge--guest"),
+    text: h.member_listed ? "會員" : "非會員",
   });
   const photo = h.photo_url || state.me?.picture_url || "";
   const file = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp,image/gif", class: "visually-hidden" });
@@ -1976,7 +1976,7 @@ async function saveFieldDialog(e) {
     }
   }
 }
-const ROLE_PRESENT = "有";
+const ROLE_PRESENT = "待認證";
 let headerMenuEnter = false;
 function headerMenuIsOpen() {
   const menu = $("#hc-edit-menu");
@@ -2218,6 +2218,8 @@ function openRoleDialog() {
     el("legend", { text: "服務角色" }),
     ...roles.map((role) => {
       const id = "role-pick-" + role.role;
+      const miss = roleMissingCount(role.role);
+      const level = String(role.level || "").trim() || "無";
       const input = el("input", {
         type: "checkbox",
         id,
@@ -2228,7 +2230,7 @@ function openRoleDialog() {
       if (role.lit) input.checked = true;
       return el("label", { class: "role-pick", for: id }, [
         input,
-        el("span", { text: role.role }),
+        el("span", { text: `${role.role}【${level}(${miss})】` }),
       ]);
     }),
   ]);
@@ -2249,7 +2251,8 @@ async function saveRoleDialog(event) {
       return;
     }
     const existing = current.find((role) => role.role === box.name);
-    roles[box.name] = String(existing?.raw || "").trim() || ROLE_PRESENT;
+    const raw = String(existing?.raw || "").trim();
+    roles[box.name] = (!raw || raw === "有") ? ROLE_PRESENT : raw;
   });
   if (save) { save.disabled = true; save.textContent = "儲存中…"; }
   try {

@@ -113,6 +113,19 @@ async def get_caregiver_row(caregiver_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def _phone_digits(value: object) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+async def member_listed_by_phone(phone: str) -> bool:
+    """用月嫂資料的手機，對會員資料的「手機」欄比對。"""
+    digits = _phone_digits(phone)
+    if not digits:
+        return False
+    rows = await d1.cares_query('SELECT "手機" FROM "會員資料"')
+    return any(_phone_digits(row.get("手機")) == digits for row in rows)
+
+
 async def get_platform_cases(caregiver_id: str, caregiver_name: str = "") -> dict:
     """平台上接案：讀月嫂資料的客服接案日期，使用者不可改。"""
     from cares_quote import parse_case_intervals
@@ -299,7 +312,9 @@ CARD_ROLE_FIELDS = {
     "幼兒管家": ("幼兒管家級別",),
     "托育保母": ("托育保母級別",),
 }
-CARD_LEVELS = ("", "有", "認證級", "專業級", "金牌級", "皇鑽級")
+CARD_LEVELS = ("", "有", "待認證", "認證級", "專業級", "金牌級", "皇鑽級")
+CARD_PENDING_REVIEW_VALUE = "{待審核}"
+CARD_PENDING_LEVEL_COLUMNS = ("月嫂級別", "托育保母級別", "育嬰師級別", "幼兒管家級別")
 _CARD_ROLE_READY = False
 _CERT_SUMMARY_READY = False
 
@@ -373,12 +388,29 @@ async def update_card_identity(caregiver_id: str, roles: dict | None = None, joi
             if role not in roles:
                 continue
             level = str(roles.get(role) or "").strip()
+            if level == "有":
+                level = "待認證"
             if level not in CARD_LEVELS:
                 raise ValueError("bad_role_level")
             updates[fields[0]] = level
             if not level:
                 for extra in fields[1:]:
                     updates[extra] = ""
+    pending_cols = [c for c in CARD_PENDING_LEVEL_COLUMNS if c in updates]
+    if pending_cols:
+        current_rows = await d1.cares_query(
+            'SELECT "月嫂級別", "托育保母級別", "育嬰師級別", "幼兒管家級別" '
+            'FROM "月嫂資料" WHERE caregiver_id=? LIMIT 1',
+            [caregiver_id],
+        )
+        current = current_rows[0] if current_rows else {}
+        for col in pending_cols:
+            current_val = str(current.get(col) or "").strip()
+            incoming = str(updates.get(col) or "").strip()
+            if current_val == CARD_PENDING_REVIEW_VALUE and incoming in ("", "無"):
+                updates.pop(col, None)
+                if col == "月嫂級別":
+                    updates.pop("級別", None)
     if join_member:
         updates["盟學院會員"] = "是"
     if not updates:
@@ -628,6 +660,7 @@ def list_cert_photos(caregiver_id: str) -> list[dict]:
 
 
 _CERT_SUMMARY_RE = re.compile(r"^\{([^}]*)\}([^|]*)\|([^|]*)\|([^|]*)\|(.*)$")
+_CERT_PIPE6_RE = re.compile(r"^\{([^}]*)\}\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*)$")
 
 
 def parse_cert_summary(summary: str) -> list[dict]:
@@ -644,10 +677,15 @@ def parse_cert_summary(summary: str) -> list[dict]:
         line = raw.strip()
         if not line:
             continue
-        matched = _CERT_SUMMARY_RE.match(line)
-        if not matched:
-            continue
-        short, holder, title, issuer, issued = (part.strip() for part in matched.groups())
+        hours = ""
+        pipe6 = _CERT_PIPE6_RE.match(line)
+        if pipe6:
+            short, holder, title, issuer, issued, hours = (part.strip() for part in pipe6.groups())
+        else:
+            matched = _CERT_SUMMARY_RE.match(line)
+            if not matched:
+                continue
+            short, holder, title, issuer, issued = (part.strip() for part in matched.groups())
         category = short_to_id.get(short) or "unsorted"
         meta = category_meta(category)
         out.append({
@@ -660,7 +698,7 @@ def parse_cert_summary(summary: str) -> list[dict]:
             "主名稱": title,
             "級別": "",
             "主名稱與級別": title,
-            "專業領域": "",
+            "專業領域": hours,
             "發證日期": issued or "未載明",
             "ocr_text": "",
             "類別": category,
@@ -1141,6 +1179,31 @@ def build_cert_summary(holder: str, cert_text: str, training_unit: str) -> str:
             category_short_name(cid), holder, "未載明", "", "", issuer, "未載明",
         ))
     return "；".join(lines)
+
+
+async def append_cert_summary(caregiver_id: str, lines: list[str]) -> str:
+    """只把證書結果附加到月嫂資料.證照，其他欄位不動。"""
+    row = await get_caregiver_row(caregiver_id)
+    original = str((row or {}).get(CERT_SUMMARY_FIELD) or "").strip()
+    extra = "；".join(str(line or "").strip() for line in lines if str(line or "").strip())
+    if not extra:
+        return original
+    text = f"{original}；{extra}" if original else extra
+    await d1.cares_execute(
+        'UPDATE "月嫂資料" SET "證照"=? WHERE caregiver_id=?',
+        [text, caregiver_id],
+    )
+    return text
+
+
+async def restore_cert_summary(caregiver_id: str, original: str) -> str:
+    """把證照欄恢復成指定原文，其他欄位不動。"""
+    text = str(original or "")
+    await d1.cares_execute(
+        'UPDATE "月嫂資料" SET "證照"=? WHERE caregiver_id=?',
+        [text, caregiver_id],
+    )
+    return text
 
 
 async def sync_cert_text(caregiver_id: str) -> str:

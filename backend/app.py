@@ -21,6 +21,7 @@ import auth
 import cert_classify
 import cert_gemini
 import cert_ocr
+import cert_workers_ai
 import contract_gemini
 import d1
 import healthcard as hc
@@ -547,6 +548,9 @@ async def _healthcard(caregiver_id: str, demand: str) -> dict | None:
     defs = apply_rule_amounts(load_defs(), await repos.get_rule_amount_rows())
     lexicon = load_certificate_lexicon()
     card = hc.build_healthcard(row, rec, demand, defs, lexicon, eval_date)
+    listed = await repos.member_listed_by_phone(str(row.get("手機") or ""))
+    card["header"]["member_listed"] = listed
+    card["header"]["member_badge"] = "會員" if listed else "非會員"
     card["header"]["photo_url"] = _photo_url(caregiver_id)
     quotes = await repos.get_quotes_for(caregiver_id)
     card["quote"] = next(
@@ -686,40 +690,49 @@ async def api_cert_upload(file: UploadFile = File(...), sess: dict = Depends(cur
     row = await repos.get_caregiver_row(cid)
     if row is None:
         raise HTTPException(status_code=404, detail="caregiver_not_found")
-    repos.remember_cert_legacy(cid, str(row.get("相關證照名稱") or ""))
     photo_id = uuid.uuid4().hex[:16]
     filename = f"{_photo_stem(cid)}/{photo_id}{ext}"
     dest = _CERT_DIR / filename
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
-    fields = await _read_cert_fields(dest, data, mime, str(row.get("姓名") or ""))
-    fields["original_name"] = str(file.filename or "").strip()
-    fields["mime"] = mime
-    fields["類別"] = cert_classify.classify_cert(
-        fields.get("主名稱") or "",
-        fields.get("級別") or "",
-        fields.get("專業領域") or "",
-        fields.get("ocr_text") or "",
-        fields.get("發證單位") or "",
-    )
-    repos.save_cert_photo(cid, photo_id, filename, fields)
     try:
-        await repos.sync_cert_text(cid)
-        recomputed = await recompute.recompute_caregiver(cid)
+        extracted = await cert_workers_ai.extract_certs(data, mime, str(row.get("姓名") or ""))
+    except cert_workers_ai.CertReadError as e:
+        if dest.is_file():
+            dest.unlink()
+        raise HTTPException(status_code=400, detail=str(e))
+    saved_ids: list[str] = []
+    lines: list[str] = []
+    original_name = str(file.filename or "").strip()
+    for index, fields in enumerate(extracted):
+        current_id = photo_id if index == 0 else uuid.uuid4().hex[:16]
+        fields["original_name"] = original_name
+        fields["mime"] = mime
+        if not fields.get("類別"):
+            fields["類別"] = cert_classify.classify_cert(
+                fields.get("主名稱") or "",
+                fields.get("級別") or "",
+                fields.get("專業領域") or "",
+                fields.get("ocr_text") or "",
+                fields.get("發證單位") or "",
+            )
+        repos.save_cert_photo(cid, current_id, filename, fields)
+        saved_ids.append(current_id)
+        line = str(fields.get("格式字串") or "").strip() or cert_workers_ai.format_cert_line(fields)
+        lines.append(line)
+    try:
+        cert_text = await repos.append_cert_summary(cid, lines)
     except d1.D1Error as e:
         raise HTTPException(status_code=503, detail=_d1_error_message(e))
-    quotes = await repos.get_quotes_for(cid)
     payload = await _cert_payload(cid)
+    first = extracted[0]
     return {
         "ok": True,
         "cert": next((item for item in payload["certs"] if item["id"] == photo_id), None),
         **payload,
-        "complete": cert_ocr.fields_complete(fields),
-        "recomputed_at": recomputed.get("eval_date"),
-        "quote": quotes,
-        "role_amounts": await repos.get_role_card_amounts(cid),
-        "history": await repos.get_value_history_all(cid),
-        "healthcard": await _healthcard(cid, DEFAULT_DEMAND),
+        "complete": cert_ocr.fields_complete(first),
+        "extracted": lines,
+        "cert_summary": cert_text,
     }
 
 
@@ -731,23 +744,16 @@ async def api_cert_delete(photo_id: str, sess: dict = Depends(current_session)):
         raise HTTPException(status_code=404, detail="找不到這張證書照片")
     filename = str(row.get("filename") or "").replace("\\", "/")
     path = (_CERT_DIR / filename).resolve()
-    if path.is_file() and _CERT_DIR.resolve() in path.parents:
+    still_used = any(
+        str(item.get("filename") or "").replace("\\", "/") == filename
+        for item in repos.list_cert_photos(cid)
+    )
+    if (not still_used) and path.is_file() and _CERT_DIR.resolve() in path.parents:
         path.unlink()
-    try:
-        await repos.sync_cert_text(cid)
-        recomputed = await recompute.recompute_caregiver(cid)
-    except d1.D1Error as e:
-        raise HTTPException(status_code=503, detail=_d1_error_message(e))
-    quotes = await repos.get_quotes_for(cid)
     payload = await _cert_payload(cid)
     return {
         "ok": True,
         **payload,
-        "recomputed_at": recomputed.get("eval_date"),
-        "quote": quotes,
-        "role_amounts": await repos.get_role_card_amounts(cid),
-        "history": await repos.get_value_history_all(cid),
-        "healthcard": await _healthcard(cid, DEFAULT_DEMAND),
     }
 
 

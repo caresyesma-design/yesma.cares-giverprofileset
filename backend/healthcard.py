@@ -63,12 +63,14 @@ def _role_level(row: dict, fields: tuple[str, ...]) -> str:
 
 
 def collect_roles(row: dict) -> list[dict]:
-    """固定回傳四個角色；有具體等級顯示等級，「有」顯示待審核，無或空白不亮燈。"""
+    """固定回傳四個角色；有具體等級顯示等級，「有」或「待認證」顯示待認證，無或空白不亮燈。"""
     seals: list[dict] = []
     for role, fields in ROLE_LEVEL_FIELDS:
         raw = _role_level(row, fields)
-        pending = raw == "有"
-        level = "待審核" if pending else raw
+        pending = raw in {"有", "待認證"}
+        if pending:
+            raw = "待認證"
+        level = "待認證" if pending else raw
         seals.append({
             "role": role,
             "raw": raw,

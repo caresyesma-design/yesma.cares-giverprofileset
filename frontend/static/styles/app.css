@@ -1566,6 +1566,9 @@ button { font: inherit; cursor: pointer; }
   font-weight: 700;
   cursor: pointer;
 }
+#role-dialog .role-pick span {
+  line-height: 1.35;
+}
 #role-dialog .role-pick input {
   accent-color: var(--color-primary-container, #58149e);
   inline-size: 1.35rem;
