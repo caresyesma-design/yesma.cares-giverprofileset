@@ -1,0 +1,17 @@
+.git
+.venv
+.cursor
+.github
+.cloudflared
+.npm-cache
+**/__pycache__
+**/*.pyc
+backend/.env
+backend/local.sqlite
+backend/local.sqlite-*
+backend/_upload_live_test_out
+frontend/static/uploads
+_tmp_pdf
+logs
+*.log
+_server.*

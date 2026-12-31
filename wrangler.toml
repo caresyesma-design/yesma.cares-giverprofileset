@@ -1,0 +1,47 @@
+# Worker 當入口，實際的 FastAPI、Playwright、RapidOCR 跑在 Container。
+# Python Workers 跑不了這些本機依賴，所以不用 python_workers。
+name = "yesma-giverprofileset"
+main = "src/index.js"
+compatibility_date = "2026-12-31"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+D1_CARES_DATABASE_ID = "b161d158-a9c3-4aa9-b8fa-d90356ca3e64"
+D1_LINEBOT_DATABASE_ID = "498866ed-6c81-43f3-b12b-3172e1708280"
+
+[[containers]]
+class_name = "GiverProfileContainer"
+scheduling_policy = "durable_object"
+
+[containers.images.base]
+dockerfile = "./Dockerfile"
+
+[[durable_objects.bindings]]
+name = "GIVER_PROFILE"
+class_name = "GiverProfileContainer"
+
+[exports.GiverProfileContainer]
+type = "durable-object"
+storage = "sqlite"
+
+# 現有 D1。容器內的 Python 仍用 API Token 查 D1，這兩個綁定先保留給之後改寫。
+[[d1_databases]]
+binding = "CARES"
+database_name = "cares"
+database_id = "b161d158-a9c3-4aa9-b8fa-d90356ca3e64"
+
+[[d1_databases]]
+binding = "LINEBOT_PROD"
+database_name = "LineBot_prod"
+database_id = "498866ed-6c81-43f3-b12b-3172e1708280"
+
+# 專案沒有使用 Workers KV。
+# 部署前要用 wrangler secret put 設定：
+# CLOUDFLARE_ACCOUNT_ID、CLOUDFLARE_API_TOKEN、AUTH_SESSION_SECRET、
+# LINE_AUTH_MODE、LINE_CHANNEL_ID、LINE_CHANNEL_SECRET、LINE_CALLBACK_URL、
+# GEMINI_API_KEY、GEMINI_MODEL。

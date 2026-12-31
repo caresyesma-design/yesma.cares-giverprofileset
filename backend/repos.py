@@ -9,7 +9,7 @@ import d1
 
 # 月嫂資料中「可由使用者編輯」的欄位白名單。
 # 刻意排除：caregiver_id、_key、月嫂級別、會員期限、級別等營運/會籍欄，以及
-# 滿意度（另表、系統反算）與解約（合約記錄、顧問維護）— 兩者唯讀、不在本表。
+# 滿意度與解約都讀角色表已算好的結果，兩者唯讀、不在本表。
 EDITABLE_FIELDS = (
     "姓名", "手機", "生日", "連絡電話", "LINEID", "Email", "居住地址",
     "服務起始年", "是否有保母證", "是否有良民證", "受訓單位名稱",
@@ -162,50 +162,38 @@ def recognized_tenure(off_text: str, on_text: str) -> dict:
     }
 
 
-async def get_termination_records(caregiver_id: str) -> dict:
-    """解約紀錄：讀合約記錄，用 caregiver_id 對應，使用者不可改。"""
-    rows = await d1.cares_query(
-        'SELECT "合約ID", "合約狀態", "預定日期", "備註" FROM "合約記錄" '
-        'WHERE caregiver_id=? AND "合約狀態" LIKE ? '
-        'ORDER BY "預定日期" ASC, "合約ID" ASC',
-        [caregiver_id, "%解約%"],
-    )
-    reasons = []
-    dates = []
-    for row in rows:
-        reason = str(row.get("備註") or "").strip() or str(row.get("合約狀態") or "").strip() or "已解約"
-        date = str(row.get("預定日期") or "").strip()
-        reasons.append(reason)
-        dates.append(date)
-    count = len(reasons)
-    summary = f"{count}筆 | {'、'.join(date for date in dates if date)}" if count else ""
-    text = "\n".join([*reasons, summary] if count else [])
-    span = _date_span(dates)
-    note = "來源：合約記錄；時間範圍：全部已解約合約"
-    if span:
-        note += f"（{span}）"
+def parse_role_termination_history(raw: str) -> dict:
+    """畫面用：直接拆角色表已寫好的合約歷史資料，不再重查合約記錄。"""
+    note = "來源：平台合約；時間範圍：近2年"
+    empty = {"count": 0, "text": "", "reasons": [], "dates": [], "summary": "", "note": note}
+    text = str(raw or "").strip()
+    if not text:
+        return empty
+    match = re.search(r"服務人員緣故解約\s*(\d+)\s*筆", text)
+    count = int(match.group(1)) if match else 0
+    if count <= 0:
+        return {**empty, "text": text}
     return {
         "count": count,
         "text": text,
-        "reasons": reasons,
-        "dates": dates,
-        "summary": summary,
+        "reasons": [text],
+        "dates": [],
+        "summary": text,
         "note": note,
     }
 
 
-def _date_span(dates: list[str]) -> str:
-    starts = []
-    ends = []
-    for text in dates:
-        parts = [part.strip() for part in str(text or "").split("~") if part.strip()]
-        if not parts:
-            continue
-        starts.append(parts[0])
-        ends.append(parts[-1])
-    if not starts:
-        return ""
-    return f"{min(starts)}～{max(ends)}"
+async def get_termination_records(caregiver_id: str) -> dict:
+    """解約紀錄：讀角色表合約歷史資料，使用者不可改。"""
+    empty = parse_role_termination_history("")
+    if not caregiver_id:
+        return empty
+    rows = await d1.cares_query(
+        "SELECT 合約歷史資料 FROM quote_caregiver_role WHERE caregiver_id=? LIMIT 1",
+        [caregiver_id],
+    )
+    raw = str(rows[0].get("合約歷史資料") or "") if rows else ""
+    return parse_role_termination_history(raw)
 
 
 async def count_name(name: str) -> int:
