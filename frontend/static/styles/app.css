@@ -2003,15 +2003,7 @@ button { font: inherit; cursor: pointer; }
 .cert-empty { margin: 0; color: #5f6368; }
 .cert-empty--need { color: #c0344d; font-weight: 700; }
 .cert-appeal {
-  justify-self: start;
-  min-block-size: 2.75rem;
-  margin-block-start: 0.25rem;
-  padding: 0.35rem 0.8rem;
-  border: 0;
-  border-radius: 999px;
-  background: #e8f0fe;
-  color: #174ea6;
-  font-weight: 700;
+  display: none;
 }
 .cert-mark { font-weight: 700; }
 .cert-mark--need { color: #0a7a3e; }

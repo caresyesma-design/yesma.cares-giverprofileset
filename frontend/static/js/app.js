@@ -502,11 +502,6 @@ function certLineNode(item) {
   ]);
   if (item["申請中"]) {
     body.append(el("p", { class: "cert-line__wait", text: "已提出申請" }));
-  } else if (item.id) {
-    const btn = el("button", { type: "button", class: "cert-appeal", text: "提出申請" });
-    btn.setAttribute("aria-label", `提出申請：${title}`);
-    btn.addEventListener("click", () => openCertAppeal(item));
-    body.append(btn);
   }
   return wrap;
 }
@@ -718,28 +713,13 @@ function initCertInfoDialog() {
   }
 }
 let certAppealTarget = null;
-function openCertAppeal(item) {
-  certAppealTarget = item;
-  const dialog = $("#cert-appeal-dialog");
-  if (dialog && !dialog.open) dialog.showModal();
+function openCertAppeal() {
+  return;
 }
 function initCertAppealDialog() {
   const dialog = $("#cert-appeal-dialog");
   if (!dialog) return;
-  dialog.addEventListener("close", async () => {
-    const ok = dialog.returnValue === "ok";
-    dialog.returnValue = "";
-    const item = certAppealTarget;
-    certAppealTarget = null;
-    if (!ok || !item?.id) return;
-    try {
-      const data = await api("/api/certs/" + encodeURIComponent(item.id) + "/appeal", { method: "POST" });
-      await refreshAfterCertChange(data);
-      toast("已提出申請", "ok");
-    } catch (e) {
-      toast(e.detail || "申請沒送出", "err");
-    }
-  });
+  dialog.hidden = true;
 }
 function renderNoticeBell() {
   const count = Number(state.profile?.notice_unread || 0);
